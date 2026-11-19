@@ -10,7 +10,7 @@ const exec = promisify(execFile);
 const { values } = parseArgs({
   options: {
     baseline: { type: 'string', default: 'output/benchmarks/replication/baseline' },
-    central: { type: 'string', default: 'http://127.0.0.1:30090' },
+    central: { type: 'string', default: 'http://127.0.0.1:18090' },
     out: { type: 'string', default: 'output/benchmarks/replication/live' },
     summarize: { type: 'boolean', default: false },
     pairs: { type: 'string', default: '5' },
@@ -41,10 +41,6 @@ if (values.scenarios) {
   configurations = configurations.filter((c) => requested.includes(label(c)));
 }
 const filename = (c, pair, variant) => join(out, `${label(c)}-p${pair}-${variant}.json`);
-const environment = {
-  ...process.env,
-  GOCACHE: process.env.GOCACHE ?? '/private/tmp/baboreborn-go-cache',
-};
 const sha = (path) => createHash('sha256').update(readFileSync(path)).digest('hex');
 const candidate = join(out, 'candidate-server');
 async function run(c, pair, variant) {
@@ -82,7 +78,6 @@ async function run(c, pair, variant) {
   await new Promise((done, fail) => {
     const child = spawn(process.execPath, args, {
       cwd: root,
-      env: environment,
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     const append = (chunk) => {
@@ -110,6 +105,8 @@ function metrics(report) {
     0,
   );
   const invalid = [];
+  if (!Number.isFinite(run.serverCPU.percentOfOneCore) || !run.serverRSSBytes.n)
+    invalid.push('missing process measurements');
   for (const r of run.rooms) {
     if (r.droppedWallTicks || r.disconnects || r.recoveries || r.rejected)
       invalid.push(`room ${r.id}: drop/disconnect/recovery/rejected`);
@@ -262,7 +259,6 @@ if (!values.summarize) {
   assert.equal(sha(join(baseline, 'server')), manifest.serverSHA256, 'Baseline binary changed');
   await exec('go', ['build', '-o', candidate, './backend/cmd/server'], {
     cwd: root,
-    env: environment,
   });
   const tracked = await exec(
     'git',

@@ -133,7 +133,7 @@ func (s *Server) admitPeer(ctx context.Context, r *http.Request, p *peer) (Ident
 // join hands the peer to the room owner and waits for its slot decision.
 func (s *Server) join(ctx context.Context, p *peer, who Identity) error {
 	p.identity = who
-	done := make(chan bool, 1)
+	done := make(chan error, 1)
 	select {
 	case s.register <- registration{p, done}:
 	case <-s.done:
@@ -144,17 +144,11 @@ func (s *Server) join(ctx context.Context, p *peer, who Identity) error {
 	select {
 	case <-s.done:
 		return errRoomStopped
-	case ok := <-done:
-		if !ok {
-			if s.retirement.Load() != nil {
-				return errRoomStopped
-			}
-			return errServerFull
-		}
+	case err := <-done:
+		return err
 	case <-ctx.Done():
 		return ctx.Err()
 	}
-	return nil
 }
 
 // rejection chooses the close status for a refused admission; retirement wins.
@@ -227,8 +221,11 @@ func (s *Server) readMessages(ctx context.Context, r *http.Request, p *peer, adm
 			p.messages = 0
 		}
 		p.messages++
+		msg, err := decodeMessage(data)
 		var auth Authentication
-		if json.Unmarshal(data, &auth) == nil && auth.Type == "authenticate" {
+		// Only renewal frames carry credentials. Ordinary inputs and receipts
+		// take the strict gameplay decoder once.
+		if (err != nil || msg.Type == "authenticate") && json.Unmarshal(data, &auth) == nil && auth.Type == "authenticate" {
 			if kind != websocket.MessageText || p.messages > 240 || auth.Version != gameconfig.ProtocolVersion || auth.Proof == "" || auth.Guest != "" || s.admit == nil {
 				return
 			}
@@ -237,7 +234,6 @@ func (s *Server) readMessages(ctx context.Context, r *http.Request, p *peer, adm
 			}
 			continue
 		}
-		msg, err := decodeMessage(data)
 		if kind != websocket.MessageText || p.messages > 240 || err != nil || msg.Version != gameconfig.ProtocolVersion {
 			s.mu.Lock()
 			s.stats.Rejected++
@@ -264,7 +260,7 @@ func (s *Server) renew(ctx context.Context, r *http.Request, p *peer, admitted I
 		return nil
 	})
 	if err != nil {
-		_ = p.conn.Close(CloseRejected, ReasonAuthenticationExpired) //nolint:errcheck // Deferred cleanup owns the socket.
+		_ = p.conn.Close(CloseRejected, err.Error()) //nolint:errcheck // Deferred cleanup owns the socket.
 		return false
 	}
 	_, err = s.Apply(ctx, Administration{Action: Renew, Session: renewed.Session, Expires: renewed.Expires})

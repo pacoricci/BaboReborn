@@ -15,3 +15,22 @@ func TestCanonicalOriginsMatchBrowserIdentity(t *testing.T) {
 		}
 	}
 }
+
+func TestCleartextListenerRequiresLoopbackDevelopment(t *testing.T) {
+	for _, addr := range []string{"127.0.0.1:8080", "127.10.0.5:8080", "[::1]:8080", "localhost:8080"} {
+		if err := ValidateListener(addr, true, false); err != nil {
+			t.Errorf("development listener %q: %v", addr, err)
+		}
+		if err := ValidateListener(addr, false, false); err == nil {
+			t.Errorf("production accepted cleartext on %q", addr)
+		}
+	}
+	for _, addr := range []string{":8080", "0.0.0.0:8080", "[::]:8080", "192.168.1.1:8080", "example.com:8080", "invalid"} {
+		if err := ValidateListener(addr, true, false); err == nil {
+			t.Errorf("development accepted cleartext on %q", addr)
+		}
+	}
+	if err := ValidateListener(":8443", false, true); err != nil {
+		t.Errorf("public TLS listener: %v", err)
+	}
+}

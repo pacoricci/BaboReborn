@@ -166,13 +166,17 @@ func (s *Service) ApplyAssociation(ctx context.Context, d registry.Descriptor, k
 		return err
 	}
 	defer rollback(tx, &err)
-	var owner string
+	var previousID, owner string
 	var revision int64
 	var wasRemoved int
-	if err = tx.QueryRowContext(ctx, "SELECT owner_id,revision,removed FROM association WHERE singleton=1").Scan(&owner, &revision, &wasRemoved); err != nil {
+	var pendingKey []byte
+	if err = tx.QueryRowContext(ctx, "SELECT server_id,owner_id,revision,removed,pending_key FROM association WHERE singleton=1").Scan(&previousID, &owner, &revision, &wasRemoved, &pendingKey); err != nil {
 		return err
 	}
-	if d.Revision < revision {
+	if previousID != "" && previousID != d.ID && !key.Equal(ed25519.PrivateKey(pendingKey)) {
+		return fmt.Errorf("unexpected_registration")
+	}
+	if d.ID == previousID && d.Revision < revision {
 		return fmt.Errorf("stale_association")
 	}
 	raw, err := json.Marshal(d)
@@ -193,7 +197,7 @@ func (s *Service) ApplyAssociation(ctx context.Context, d registry.Descriptor, k
 			return err
 		}
 	}
-	if revision != d.Revision || owner != d.Owner || wasRemoved != removed {
+	if previousID != d.ID || revision != d.Revision || owner != d.Owner || wasRemoved != removed {
 		if err = event(ctx, tx, "central", "server:"+d.ID, "association", "Registry association applied", s.now().Unix(), map[string]any{"revision": d.Revision, "owner": d.Owner, "previousOwner": owner, "status": d.Status}); err != nil {
 			return err
 		}
@@ -267,6 +271,8 @@ func (s *Service) Run(ctx context.Context) {
 	}
 }
 
+const activeSanction = "revoked_at IS NULL AND (expires_at IS NULL OR expires_at>$3)"
+
 func (s *Service) blocked(ctx context.Context, subject string) (bool, error) {
 	kind, id, err := splitSubject(subject)
 	if err != nil {
@@ -279,7 +285,7 @@ func (s *Service) blocked(ctx context.Context, subject string) (bool, error) {
 			return false, err
 		}
 	}
-	var count int
-	err = s.DB.QueryRowContext(ctx, "SELECT COUNT(*) FROM sanctions WHERE identity_kind=$1 AND identity_id=$2 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>$3)", kind, id, s.now().Unix()).Scan(&count)
-	return count > 0, err
+	var blocked bool
+	err = s.DB.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM sanctions WHERE identity_kind=$1 AND identity_id=$2 AND "+activeSanction+")", kind, id, s.now().Unix()).Scan(&blocked)
+	return blocked, err
 }

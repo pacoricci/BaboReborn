@@ -54,7 +54,9 @@ void test('strokes commit one undo unit while cursor and tool choices leave hist
 });
 void test('metadata, resize, catalog replacement and spawn removal share undo and validation', () => {
   const { app, downloads } = fixture();
+  app.cursor({ x: 31, y: 30 });
   app.properties({ id: 'small', name: 'Small', author: 'Test', width: 8, height: 8 });
+  assert.deepEqual(app.snapshot().cursor, { x: 7, y: 7 });
   assert.match(app.snapshot().report.errors.join(' '), /Spawn/);
   app.save();
   assert.equal(downloads.length, 0);
@@ -126,6 +128,23 @@ void test('local theme preview owns separate history and closing restores instal
   assert.deepEqual(app.snapshot().map, installed);
   assert.equal(app.snapshot().content, testCatalog);
   assert.equal(app.snapshot().canUndo, true);
+});
+void test('saving a local preview preserves the installed document’s unsaved changes', () => {
+  const { app } = fixture();
+  app.cursor({ x: 6, y: 6 });
+  app.paintCursor();
+  const theme = { ...testCatalog.themes[0]!, id: 'local-preview' };
+  app.preview(theme);
+  app.save();
+  assert.equal(app.dirty(), true);
+  app.preview(undefined);
+  assert.equal(app.dirty(), true);
+  app.save();
+  app.preview(theme);
+  app.save();
+  assert.equal(app.dirty(), false);
+  app.preview(undefined);
+  assert.equal(app.dirty(), false);
 });
 void test('trial preparation is cancelled by editing or disposal and active trials stop once', async () => {
   const loading = deferred<TrialFactory>();

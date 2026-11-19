@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { SceneAudio } from '../../src/presentation/audio/scene-audio';
 import type { AudioLoop } from '../../src/presentation/audio/combat-audio';
 import type { ArenaView } from '../../src/presentation/view';
+import { SNIPER } from '../../src/gameconfig/tuning';
 
 void test('movement and hazards follow visible poses, stop on reset and ignore respawn jumps', () => {
   const samples: string[] = [];
@@ -59,7 +60,7 @@ void test('scope transitions sound once and persistent scene loops stay bounded'
   const view: ArenaView = {
     player: { x: 4, y: 4, angle: 0, primary: 'sniper' },
     actors: [],
-    camera: { target: { x: 4, y: 4 }, height: 12 },
+    camera: { target: { x: 4, y: 4 }, height: SNIPER.scopeThreshold },
     objects: Array.from({ length: 100 }, (_, id) => ({ id, kind: 'rocket', x: id, y: 4, z: 0 })),
   };
   scene.update(view, 0.02);

@@ -55,10 +55,9 @@ set_env() {
 fetch() { curl --fail --silent --show-error --location --retry 3 --connect-timeout 15 --max-time 120 -o "$2" "$1"; }
 
 has_service() { [[ " $services " == *" $1 "* ]]; }
+was_running() { [[ " $service_states " == *" $1:running "* ]]; }
 image_of() { if [[ $1 == central ]]; then echo "$central_image"; else echo "$server_image"; fi; }
 backup_extension() { if [[ $1 == central ]]; then echo dump; else echo sqlite; fi; }
-exists() { [[ -n $(docker compose ps --all --quiet "$1") ]]; }
-is_running() { [[ -n $(docker compose ps --status running --quiet "$1") ]]; }
 start_release() { docker compose up -d --no-build --pull never --wait --wait-timeout "$WAIT_TIMEOUT_SECONDS"; }
 update_admission() {
   docker compose exec -T server curl --silent --show-error --insecure --max-time 5 \
@@ -66,12 +65,13 @@ update_admission() {
     https://127.0.0.1:8443/maintenance/drain
 }
 verify_public() {
-  local origin attempt
+  local origin attempt status
   origin=$(env_value CENTRAL_ORIGIN)
   if has_service central && [[ -n $origin ]]; then
     # The public check also covers DNS, TLS and port publication.
     for ((attempt = 1; ; attempt++)); do
-      curl --fail --silent --show-error --max-time 10 -o /dev/null "$origin/healthz" && return 0
+      if status=$(curl --silent --show-error --max-time 10 -o /dev/null --write-out '%{http_code}' "$origin/healthz") &&
+        [[ $status == 204 ]]; then return 0; fi
       ((attempt < HEALTH_ATTEMPTS)) || die "$origin/healthz did not become healthy"
       sleep "$HEALTH_INTERVAL_SECONDS"
     done
@@ -79,6 +79,9 @@ verify_public() {
 }
 
 [[ -f .env ]] || die "Missing .env in $PWD"
+# Compose otherwise prefers inherited variables over the image digests and
+# file selection this script reads, validates, and switches in .env.
+unset CENTRAL_IMAGE SERVER_IMAGE COMPOSE_FILE
 # Plain `docker compose` must select the same files for operators and this script.
 [[ -n $(env_value COMPOSE_FILE) ]] || die 'Set COMPOSE_FILE in .env (see .env.example)'
 case $(env_value COMPOSE_FILE) in
@@ -107,44 +110,57 @@ backup_dir=
 
 record() { printf '%s %s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$tag" "$1" >>"$STATE/history"; }
 
+restore_configuration() {
+  local service file
+  # Stop candidate writers before switching their configuration back.
+  for service in central server; do
+    has_service "$service" || continue
+    docker compose stop "$service" || return 1
+  done
+  if has_service postgres && ! was_running postgres; then
+    docker compose stop postgres || return 1
+  fi
+  cp -p "$work/previous/.env" .env || return 1
+  for file in "${COMPOSE_FILES[@]}"; do
+    if [[ -f $work/previous/$file ]]; then
+      cp -p "$work/previous/$file" "$file" || return 1
+    else
+      rm -f "$file" || return 1
+    fi
+  done
+}
+
 finish() {
   local status=$? resume_status
   set +e
   if ((status != 0)); then
     if $switched; then
       log 'Restoring the previous configuration'
-      # Stop candidate writers before switching their configuration back.
-      for service in central server; do
-        has_service "$service" && docker compose stop "$service"
-      done
-      cp -p "$work/previous/.env" .env
-      for file in "${COMPOSE_FILES[@]}"; do
-        if [[ -f $work/previous/$file ]]; then
-          cp -p "$work/previous/$file" "$file"
-        else
-          rm -f "$file"
-        fi
-      done
+      if ! restore_configuration; then
+        log "Rollback failed; the previous configuration is in $PWD/$work/previous"
+        record failed
+        rmdir "$STATE/lock"
+        exit "$status"
+      fi
     fi
-    if $stopped; then
-      if docker compose up -d --no-build --pull never --wait --wait-timeout "$WAIT_TIMEOUT_SECONDS" "${running[@]}"; then
+    if $stopped || $switched; then
+      if $switched && has_service postgres && was_running postgres; then running+=(postgres); fi
+      if ((${#running[@]} == 0)); then
+        record failed
+      elif docker compose up -d --no-deps --no-build --pull never --wait --wait-timeout "$WAIT_TIMEOUT_SECONDS" "${running[@]}"; then
         log 'Previous release restored'
         record rolled-back
       else
         log "Previous release failed to start; backups are in ${backup_dir:-no directory}"
         record failed
       fi
-    elif $switched; then
-      # Nothing ran before this deployment, so leave nothing running after it.
-      docker compose stop
-      record failed
     else
       record aborted
     fi
   fi
   # Also release a drain whose acknowledgement was lost. After a stop/rollback,
   # the new serving process has already reopened admission with a fresh token.
-  if $drain_attempted && is_running server; then
+  if $drain_attempted; then
     if ! resume_status=$(update_admission DELETE) || [[ $resume_status != 204 ]]; then
       log 'Could not reopen admission; restart the server before accepting players'
     fi
@@ -198,19 +214,25 @@ running=()
 for service in central server; do
   has_service "$service" || continue
   docker pull "$(image_of "$service")"
-  if exists "$service"; then existing+=("$service"); fi
-  if is_running "$service"; then running+=("$service"); fi
+done
+
+# A failed Docker inspection must never be mistaken for an empty installation.
+if ! service_states=$(docker compose ps --all --format '{{.Service}}:{{.State}}' | tr '\n' ' '); then
+  if $follow; then
+    log "$tag waits: could not determine whether the server is running"
+    exit 0
+  fi
+  die 'Could not inspect existing services before backup'
+fi
+for service in central server; do
+  has_service "$service" || continue
+  if [[ " $service_states " == *" $service:"* ]]; then existing+=("$service"); fi
+  if was_running "$service"; then running+=("$service"); fi
 done
 
 # The server atomically checks live connections and closes admission. Unknown
 # outcomes defer to the next run; older servers require a manual bootstrap update.
-if $follow; then
-  if ! server_id=$(docker compose ps --status running --quiet server); then
-    log "$tag waits: could not determine whether the server is running"
-    exit 0
-  fi
-fi
-if $follow && [[ -n $server_id ]]; then
+if $follow && was_running server; then
   drain_attempted=true
   if ! drain_status=$(update_admission POST); then
     log "$tag waits: could not verify empty rooms"

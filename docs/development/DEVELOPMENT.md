@@ -82,6 +82,8 @@ and binaries. `make build-dev` rebuilds without restarting processes.
 Neither starts backend services. Use `make dev` to verify login and multiplayer.
 
 `make build` produces `output/central` and `output/server` with release assets.
+To pass flags to one executable through Make, use `SERVER_ARGS` or `CENTRAL_ARGS`,
+for example `make server SERVER_ARGS='-help'`.
 Generated files live in `dist/`, `backend/web/dist/`, `backend/web/portal/`, and
 `output/`.
 

@@ -54,7 +54,12 @@ export function parseServerInfo(raw: unknown): ServerInfo {
   if (
     s.schema !== 1 ||
     !isMode(s.mode) ||
-    ![s.name, s.map].every((v) => typeof v === 'string' && v.length > 0 && v.length <= 80) ||
+    typeof s.name !== 'string' ||
+    !s.name.length ||
+    s.name.length > 80 ||
+    typeof s.map !== 'string' ||
+    !s.map.trim() ||
+    [...s.map].length > 80 ||
     !Number.isSafeInteger(s.protocol) ||
     typeof s.profile !== 'string' ||
     !/^[a-f0-9]{64}$/.test(s.profile) ||

@@ -19,8 +19,8 @@ func (c *Catalog) addMaps(source fs.FS) error {
 		return err
 	}
 	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") {
-			return fmt.Errorf("maps/%s: expected JSON map", entry.Name())
+		if !entry.Type().IsRegular() || !strings.HasSuffix(entry.Name(), ".json") {
+			return fmt.Errorf("maps/%s: expected regular JSON map file", entry.Name())
 		}
 		f, err := source.Open("maps/" + entry.Name())
 		if err != nil {
@@ -41,6 +41,9 @@ func (c *Catalog) addMaps(source fs.FS) error {
 		if entry.Name() != arena.ID+".json" {
 			return fmt.Errorf("map id must match filename: %s", entry.Name())
 		}
+		if err := c.ValidateMap(arena); err != nil {
+			return err
+		}
 		for _, old := range c.Maps {
 			if old.ID == arena.ID {
 				return fmt.Errorf("duplicate map id %s", arena.ID)
@@ -53,21 +56,6 @@ func (c *Catalog) addMaps(source fs.FS) error {
 	return nil
 }
 
-func (c *Catalog) validateMaps() error {
-	if len(c.Maps) == 0 {
-		return fmt.Errorf("central catalog requires maps")
-	}
-	for _, info := range c.Maps {
-		arena, err := maps.Parse(c.files[strings.TrimPrefix(info.File, "/content/v1/files/")])
-		if err != nil {
-			return err
-		}
-		if err := c.ValidateMap(arena); err != nil {
-			return err
-		}
-	}
-	return nil
-}
 func (c *Catalog) ValidateMap(arena maps.Arena) error {
 	for _, decal := range arena.Decals {
 		if c.Decal(decal.Asset) == nil {

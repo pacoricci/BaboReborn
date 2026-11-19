@@ -16,9 +16,8 @@ func (s *Service) deleteAccount(w http.ResponseWriter, r *http.Request) {
 		identity.Error(w, http.StatusForbidden, "origin_refused")
 		return
 	}
-	current, err := s.session(r)
-	if err != nil {
-		identity.Error(w, http.StatusUnauthorized, "login_required")
+	current, ok := s.requireSession(w, r, "login_required")
+	if !ok {
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, accountFormMaxBytes)
@@ -28,7 +27,7 @@ func (s *Service) deleteAccount(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), accountDeletionTimeout)
 	defer cancel()
-	err = s.eraseAccount(ctx, current)
+	err := s.eraseAccount(ctx, current)
 	if errors.Is(err, errAccountOwnsServers) {
 		http.Redirect(w, r, "/account?notice=account_has_servers", http.StatusSeeOther)
 		return
@@ -62,7 +61,9 @@ func (s *Service) eraseAccount(ctx context.Context, current session) (err error)
 		return err
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT status FROM registered_servers
-		WHERE owner_id=$1 OR transfer_to=$1 ORDER BY id FOR UPDATE`, account)
+		WHERE owner_id=$1 OR (transfer_to=$1 AND
+			(transfer_accepted OR transfer_expires_at IS NULL OR transfer_expires_at>$2))
+		ORDER BY id FOR UPDATE`, account, s.now())
 	if err != nil {
 		return err
 	}

@@ -2,10 +2,9 @@
 package maps
 
 import (
-	"bytes"
-	"encoding/json"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"fmt"
-	"io"
 	"math"
 	"regexp"
 	"strings"
@@ -45,63 +44,57 @@ func Parse(data []byte) (Arena, error) {
 	if len(data) > MaxBytes {
 		return a, fmt.Errorf("map exceeds 1 MiB")
 	}
-	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&a); err != nil {
+	if err := json.Unmarshal(data, &a, json.RejectUnknownMembers(true)); err != nil {
 		return a, fmt.Errorf("map JSON: %w", err)
 	}
-	var extra any
-	if dec.Decode(&extra) != io.EOF {
-		return a, fmt.Errorf("map must contain one JSON object")
-	}
-	// An omitted height uses the gameplay fallback; explicit zero/null is an error.
+	// Typed zero values cannot distinguish an omitted field from an authored zero or null.
 	var authored struct {
-		Decals json.RawMessage              `json:"decals"`
-		Theme  json.RawMessage              `json:"theme"`
-		Walls  []map[string]json.RawMessage `json:"walls"`
-		Spawns []map[string]json.RawMessage `json:"spawns"`
+		Decals jsontext.Value              `json:"decals"`
+		Teams  jsontext.Value              `json:"teams"`
+		Walls  []map[string]jsontext.Value `json:"walls"`
+		Spawns []map[string]jsontext.Value `json:"spawns"`
 	}
 	if err := json.Unmarshal(data, &authored); err != nil {
 		return a, err
 	}
-	if authored.Theme != nil && a.Theme == "" {
-		return a, fmt.Errorf("map theme must be a supported nonempty string when supplied")
+	if authored.Teams != nil && a.Teams == nil {
+		return a, fmt.Errorf("teams must be an object when supplied")
 	}
 	if authored.Decals != nil {
-		if a.Schema != SchemaVersion || bytes.Equal(bytes.TrimSpace(authored.Decals), []byte("null")) {
+		if a.Schema != SchemaVersion || a.Decals == nil {
 			return a, fmt.Errorf("decals require a schema %d array", SchemaVersion)
 		}
-		var decals []map[string]json.RawMessage
+		var decals []map[string]jsontext.Value
 		if err := json.Unmarshal(authored.Decals, &decals); err != nil {
 			return a, err
 		}
 		for _, d := range decals {
 			for _, key := range []string{"asset", "x", "y", "w", "h", "angle", "opacity"} {
-				if raw, ok := d[key]; !ok || bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+				if raw, ok := d[key]; !ok || raw.Kind() == 'n' {
 					return a, fmt.Errorf("decal requires %s", key)
 				}
 			}
 		}
 	}
 	for _, group := range []struct {
-		values []map[string]json.RawMessage
+		values []map[string]jsontext.Value
 		fields []string
 	}{{authored.Walls, []string{"x", "y", "w", "h"}}, {authored.Spawns, []string{"x", "y"}}} {
 		for _, item := range group.values {
 			for _, field := range group.fields {
 				raw, ok := item[field]
-				if !ok || bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+				if !ok || raw.Kind() == 'n' {
 					return a, fmt.Errorf("map geometry requires numeric %s", field)
 				}
 			}
 		}
 	}
 	for i, w := range authored.Walls {
-		if raw, ok := w["height"]; ok {
-			var height float64
-			if err := json.Unmarshal(raw, &height); err != nil || height <= 0 {
-				return a, fmt.Errorf("wall %d height must be positive when supplied", i)
-			}
+		if _, ok := w["height"]; ok && a.Walls[i].Height <= 0 {
+			return a, fmt.Errorf("wall %d height must be positive when supplied", i)
+		}
+		if _, ok := w["material"]; ok && a.Walls[i].Material == "" {
+			return a, fmt.Errorf("wall %d material must be a nonempty identifier when supplied", i)
 		}
 	}
 	return a, a.Validate()
@@ -152,32 +145,40 @@ func (a Arena) Validate() error {
 	if len(a.Spawns) < 1 || len(a.Spawns) > 64 {
 		return fmt.Errorf("map needs 1..64 spawns")
 	}
-	margin := core.Radius + core.Clearance
 	for i, p := range a.Spawns {
-		if math.IsNaN(p.X) || math.IsNaN(p.Y) || math.IsInf(p.X, 0) || math.IsInf(p.Y, 0) || p.X < 1+margin || p.Y < 1+margin || p.X > a.Width-1-margin || p.Y > a.Height-1-margin {
-			return fmt.Errorf("spawn %d must clear the map boundary", i)
-		}
-		for _, w := range a.Walls {
-			if p.X > w.X-margin && p.X < w.X+w.W+margin && p.Y > w.Y-margin && p.Y < w.Y+w.H+margin {
-				return fmt.Errorf("spawn %d overlaps a wall or lacks player clearance", i)
-			}
+		if err := a.validateSpawn(p); err != nil {
+			return fmt.Errorf("spawn %d: %w", i, err)
 		}
 	}
 	if a.Teams != nil {
-		// Reuse the same clearance rules for bases and team spawn points.
 		for _, side := range []TeamBase{a.Teams.Blue, a.Teams.Red} {
 			if len(side.Spawns) < 1 || len(side.Spawns) > 32 {
 				return fmt.Errorf("team needs 1..32 spawns")
 			}
-			copy := a
-			copy.Teams = nil
-			copy.Spawns = append([]core.Vec2{side.Base}, side.Spawns...)
-			if err := copy.Validate(); err != nil {
-				return fmt.Errorf("team layout: %w", err)
+			if err := a.validateSpawn(side.Base); err != nil {
+				return fmt.Errorf("team base: %w", err)
+			}
+			for i, p := range side.Spawns {
+				if err := a.validateSpawn(p); err != nil {
+					return fmt.Errorf("team spawn %d: %w", i, err)
+				}
 			}
 		}
 		if math.Hypot(a.Teams.Blue.Base.X-a.Teams.Red.Base.X, a.Teams.Blue.Base.Y-a.Teams.Red.Base.Y) < 4 {
 			return fmt.Errorf("bases must be at least four cells apart")
+		}
+	}
+	return nil
+}
+
+func (a *Arena) validateSpawn(p core.Vec2) error {
+	const margin = core.Radius + core.Clearance
+	if math.IsNaN(p.X) || math.IsNaN(p.Y) || p.X < 1+margin || p.Y < 1+margin || p.X > a.Width-1-margin || p.Y > a.Height-1-margin {
+		return fmt.Errorf("must clear the map boundary")
+	}
+	for _, w := range a.Walls {
+		if p.X > w.X-margin && p.X < w.X+w.W+margin && p.Y > w.Y-margin && p.Y < w.Y+w.H+margin {
+			return fmt.Errorf("overlaps a wall or lacks player clearance")
 		}
 	}
 	return nil

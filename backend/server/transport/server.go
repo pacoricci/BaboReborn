@@ -58,7 +58,7 @@ type incoming struct {
 }
 type registration struct {
 	peer *peer
-	done chan bool
+	done chan error
 }
 type Server struct {
 	done            chan struct{}

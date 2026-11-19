@@ -6,15 +6,21 @@ server_host=${BABOREBORN_DEV_SERVER_HOST:-127.0.0.1}
 case "$server_host" in 127.0.0.1|localhost) ;; *) echo "Loopback server hostname required" >&2; exit 1 ;; esac
 if [ -n "${POSTGRES_BIN:-}" ]; then PATH="$POSTGRES_BIN:$PATH"; elif [ -d /opt/homebrew/opt/postgresql@18/bin ]; then PATH="/opt/homebrew/opt/postgresql@18/bin:$PATH"; fi
 export PATH
-port_offset=${BABOREBORN_DEV_PORT_OFFSET:-0}
-case "$port_offset" in ''|*[!0-9]*) echo "Numeric port offset required" >&2; exit 1 ;; esac
-if [ "$port_offset" -gt 47441 ]; then echo "Port offset must be 0..47441" >&2; exit 1; fi
+port_offset=$(node -e '
+  const value = process.argv[1];
+  if (!/^\d+$/.test(value) || Number(value) > 47442) {
+    console.error("Port offset must be an integer from 0 to 47442");
+    process.exit(1);
+  }
+  process.stdout.write(String(Number(value)));
+' -- "${BABOREBORN_DEV_PORT_OFFSET:-0}")
 central_port=$((18090 + port_offset))
 server_a_port=$((18080 + port_offset))
 server_b_port=$((18081 + port_offset))
 central_origin="http://127.0.0.1:$central_port"
 command -v initdb >/dev/null
 stack_directory=${BABOREBORN_DEV_DIRECTORY:-"$(pwd)/.data/portal-dev"}
+case "$stack_directory" in /*) ;; *) stack_directory="$(pwd)/$stack_directory" ;; esac
 mkdir -p "$stack_directory/socket" "$stack_directory/central"
 chmod 700 "$stack_directory" "$stack_directory/socket" "$stack_directory/central"
 central_pid=''
@@ -34,7 +40,8 @@ trap cleanup EXIT
 trap 'exit 0' HUP INT TERM
 if [ ! -f "$stack_directory/pg/PG_VERSION" ]; then initdb -D "$stack_directory/pg" --auth=trust --encoding=UTF8 --no-locale >"$stack_directory/init.log"; fi
 # On macOS the postmaster exits during startup without a valid LC_ALL.
-LC_ALL=C pg_ctl -D "$stack_directory/pg" -l "$stack_directory/postgres.log" -o "-h '' -k '$stack_directory/socket'" -w start >/dev/null
+# pg_ctl passes -o through a shell; expand the directory as one quoted argument in that shell.
+LC_ALL=C BABOREBORN_PG_SOCKET_DIR="$stack_directory/socket" pg_ctl -D "$stack_directory/pg" -l "$stack_directory/postgres.log" -o '-h "" -k "$BABOREBORN_PG_SOCKET_DIR"' -w start >/dev/null
 started_pg=1
 if ! psql -h "$stack_directory/socket" -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname='baboreborn_identity_dev'" | grep -q '^1$'; then createdb -h "$stack_directory/socket" baboreborn_identity_dev; fi
 CENTRAL_DATABASE_URL=$(node -e 'process.stdout.write("postgresql:///baboreborn_identity_dev?host="+encodeURIComponent(process.argv[1])+"&sslmode=disable")' "$stack_directory/socket")

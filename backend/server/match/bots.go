@@ -32,11 +32,15 @@ func (w *World) AddBot(brain bots.Brain, navigation bots.Navigator) (*Player, er
 	if len(w.Players) >= MaxPlayers {
 		return nil, errors.New("player capacity reached")
 	}
-	p := w.Add()
+	p := w.addPlayer()
 	p.Nickname = fmt.Sprintf("▣ Bot %02d", p.ID)
 	colors := []string{"#ef6548", "#52c7aa", "#e6b94c", "#ad87eb"}
-	p.NextAppearance = Appearance{Template: "bands", Colors: []string{colors[(p.ID-1)%len(colors)], "#202838", "#e8e6d9"}}
+	if w.skinIDs["bands"] {
+		p.NextAppearance.Template = "bands"
+	}
+	p.NextAppearance.Colors = []string{colors[(p.ID-1)%len(colors)], "#202838", "#e8e6d9"}
 	p.bot = &botController{brain: brain, navigation: navigation}
+	w.activity("connected", p, nil, "")
 	return p, nil
 }
 

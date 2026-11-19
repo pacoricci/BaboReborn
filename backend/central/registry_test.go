@@ -128,6 +128,22 @@ func makeInstallation(t *testing.T, s *Service, code string) *installation {
 	}
 	return &installation{c, local, admin, auth}
 }
+func TestRegistryRemovalUsesReviewedRevision(t *testing.T) {
+	s := testService(t)
+	owner, _ := accountCookie(t, s, "owner")
+	d, _ := management(t, s, owner, "POST", "/api/v1/manage/servers", map[string]any{"name": "Community", "region": "Europe", "origin": "https://community.example"})
+	path := "/api/v1/manage/servers/" + d.ID
+	updated, _ := management(t, s, owner, "PATCH", path, map[string]any{"name": "Renamed", "region": d.Region, "origin": d.Origin, "revision": d.Revision})
+	status, body := portalRequest(t, s, owner, "DELETE", path, map[string]any{"revision": d.Revision})
+	if status != http.StatusConflict || !strings.Contains(string(body), "stale_revision") {
+		t.Fatalf("stale deletion returned %d %s", status, body)
+	}
+	deleted, _ := management(t, s, owner, "DELETE", path, map[string]any{"revision": updated.Revision})
+	if deleted.Status != "removed" {
+		t.Fatal("current revision did not remove the server", deleted)
+	}
+}
+
 func TestRegistryAssociationTransferRecoveryAndRemoval(t *testing.T) {
 	s := testService(t)
 	s.Development = true

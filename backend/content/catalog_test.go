@@ -44,7 +44,7 @@ func TestCatalogDiscoveryValidationAndImmutableHTTP(t *testing.T) {
 		t.Fatal("incomplete catalog")
 	}
 	additions := packageFS(t, "user-pattern")
-	if err = c.add(additions); err != nil {
+	if err = c.addPackages(additions); err != nil {
 		t.Fatal(err)
 	}
 	url := c.Skins[len(c.Skins)-1].Mask
@@ -57,7 +57,7 @@ func TestCatalogDiscoveryValidationAndImmutableHTTP(t *testing.T) {
 	if !strings.Contains(response.Header().Get("Cache-Control"), "immutable") {
 		t.Fatal("uncached image")
 	}
-	if err = c.add(packageFS(t, "user-pattern")); err == nil {
+	if err = c.addPackages(packageFS(t, "user-pattern")); err == nil {
 		t.Fatal("duplicate accepted")
 	}
 	for _, path := range []string{"/content/v1/files/../skin.json", "/content/v1/files/not-installed.png"} {
@@ -82,10 +82,18 @@ func TestInvalidPackageDiagnostics(t *testing.T) {
 			f := packageFS(t, "user-pattern")
 			change(f)
 			c := &Catalog{files: map[string][]byte{}}
-			if err := c.add(f); err == nil || !strings.Contains(err.Error(), "user-pattern") {
+			if err := c.addPackages(f); err == nil || !strings.Contains(err.Error(), "user-pattern") {
 				t.Fatalf("missing diagnostic: %v", err)
 			}
 		})
+	}
+}
+
+func TestMapFilesMustBeRegular(t *testing.T) {
+	catalog := &Catalog{}
+	source := fstest.MapFS{"maps/custom.json": {Mode: fs.ModeNamedPipe}}
+	if err := catalog.addMaps(source); err == nil || !strings.Contains(err.Error(), "regular") {
+		t.Fatalf("expected a regular-file diagnostic, got %v", err)
 	}
 }
 func TestExternalRestartAndSymlink(t *testing.T) {
@@ -178,7 +186,7 @@ func TestSharedManifestCases(t *testing.T) {
 		}
 		source[kind+"/"+id+"/"+c.Kind+".json"] = &fstest.MapFile{Data: raw}
 		catalog := &Catalog{files: map[string][]byte{}}
-		err = catalog.add(source)
+		err = catalog.addPackages(source)
 		if (err == nil) != c.Valid {
 			t.Fatalf("%s %v: %v", c.Kind, c.Patch, err)
 		}
@@ -217,7 +225,7 @@ func TestWebPThemeValidationAndServing(t *testing.T) {
 	}
 	source["themes/classic/floor.webp"].Data = []byte("RIFFinvalid WEBP")
 	empty := &Catalog{files: map[string][]byte{}}
-	if err := empty.add(source); err == nil {
+	if err := empty.addPackages(source); err == nil {
 		t.Fatal("corrupt WebP accepted")
 	}
 }

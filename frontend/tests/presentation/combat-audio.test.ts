@@ -172,6 +172,8 @@ void test('all weapons and cues use samples with bounded voices, spatial mix and
   assert.equal(pans.at(-1)!.value, -0.9, 'moving source updates stereo pan');
   audio.syncLoops([]);
   assert.ok(fire.deadline < 0.1, 'removed objects fade out promptly');
+  audio.setListener({ x: 1, y: 1 });
+  assert.equal(gains.at(-1)!.value, 0, 'listener updates preserve a removed loop’s fade');
   audio.stop();
   const beforeCap = Number(sources.length);
   audio.syncLoops(
@@ -188,4 +190,30 @@ void test('all weapons and cues use samples with bounded voices, spatial mix and
   audio.sustain('photon-loop', { x: 4, y: 4 }, 1);
   assert.equal(sources.at(-1)!.deadline, 1, 'beams have a finite audio-clock lifetime');
   audio.stop();
+
+  let missingTake = true;
+  t.mock.method(globalThis, 'fetch', (url: string) =>
+    Promise.resolve(
+      new Response(new Uint8Array([0]), {
+        status: missingTake && url === '/audio/damage-a.wav' ? 404 : 200,
+      }),
+    ),
+  );
+  const partial = new CombatAudio();
+  await partial.unlock();
+  const beforePartial = Number(sources.length);
+  partial.sample('damage');
+  partial.sample('damage');
+  assert.equal(sources.length, beforePartial + 2, 'available takes play when the first is missing');
+  assert.equal(sources.at(-2)!.buffer, sources.at(-1)!.buffer);
+  missingTake = false;
+  await partial.unlock();
+  partial.sample('damage');
+  partial.sample('damage');
+  assert.notEqual(
+    sources.at(-2)!.buffer,
+    sources.at(-1)!.buffer,
+    'a later unlock retries missing takes',
+  );
+  partial.stop();
 });

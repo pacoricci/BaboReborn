@@ -24,6 +24,9 @@ void test('discovery blocks mismatched profiles, versions and full rooms', async
     },
   });
   assert.equal(availability(info, profile), null);
+  const map = '🌍'.repeat(80);
+  assert.equal(parseServerInfo({ ...info, map }).map, map);
+  assert.throws(() => parseServerInfo({ ...info, map: map + 'x' }));
   assert.throws(() => parseServerInfo({ ...info, schema: 2 }));
   for (const details of [undefined, null, { ...info.details, players: 2 }])
     assert.throws(() => parseServerInfo({ ...info, details }));

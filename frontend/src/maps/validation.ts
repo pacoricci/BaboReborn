@@ -53,16 +53,30 @@ export function isArenaMap(v: unknown): v is ArenaMap {
     return false;
   const walls = v.walls as ArenaMap['walls'];
   const margin = MOVEMENT.radius + MOVEMENT.clearance;
+  function clearSpawn(p: unknown): boolean {
+    if (!record(p) || !finite(p.x) || !finite(p.y)) return false;
+    const { x, y } = p;
+    return (
+      x >= 1 + margin &&
+      y >= 1 + margin &&
+      x <= width - 1 - margin &&
+      y <= height - 1 - margin &&
+      !walls.some(
+        (w) =>
+          x > w.x - margin && x < w.x + w.w + margin && y > w.y - margin && y < w.y + w.h + margin,
+      )
+    );
+  }
   if (v.teams !== undefined) {
     if (!record(v.teams)) return false;
     for (const team of [v.teams.blue, v.teams.red]) {
       if (
         !record(team) ||
-        !record(team.base) ||
+        !clearSpawn(team.base) ||
         !Array.isArray(team.spawns) ||
         team.spawns.length < 1 ||
         team.spawns.length > 32 ||
-        !isArenaMap({ ...v, teams: undefined, spawns: [team.base, ...(team.spawns as unknown[])] })
+        !team.spawns.every(clearSpawn)
       )
         return false;
     }
@@ -70,21 +84,5 @@ export function isArenaMap(v: unknown): v is ArenaMap {
     if (Math.hypot(teams.blue.base.x - teams.red.base.x, teams.blue.base.y - teams.red.base.y) < 4)
       return false;
   }
-  return v.spawns.every(
-    (p: unknown) =>
-      record(p) &&
-      finite(p.x) &&
-      finite(p.y) &&
-      p.x >= 1 + margin &&
-      p.y >= 1 + margin &&
-      p.x <= width - 1 - margin &&
-      p.y <= height - 1 - margin &&
-      !walls.some(
-        (w) =>
-          Number(p.x) > w.x - margin &&
-          Number(p.x) < w.x + w.w + margin &&
-          Number(p.y) > w.y - margin &&
-          Number(p.y) < w.y + w.h + margin,
-      ),
-  );
+  return v.spawns.every(clearSpawn);
 }

@@ -73,12 +73,13 @@ func (s *Signer) Issue(account, server, session string, now, sessionEnd time.Tim
 	if sessionEnd.Before(expires) {
 		expires = sessionEnd
 	}
+	expires = expires.UTC().Truncate(time.Second)
 	if !expires.After(now) {
 		return Tokens{}, fmt.Errorf("session expired")
 	}
 	claims := Claims{Claims: jwt.Claims{Issuer: s.Issuer, Subject: account, Audience: jwt.Audience{server}, IssuedAt: jwt.NewNumericDate(now), Expiry: jwt.NewNumericDate(expires)}, Session: session}
 	proof, err := jwt.Signed(s.signer).Claims(claims).Serialize()
-	return Tokens{Proof: proof, ExpiresAt: expires.UTC().Truncate(time.Second)}, err
+	return Tokens{Proof: proof, ExpiresAt: expires}, err
 }
 func Verify(proof, issuer, audience string, keys jose.JSONWebKeySet, now time.Time) (Claims, error) {
 	var claims Claims

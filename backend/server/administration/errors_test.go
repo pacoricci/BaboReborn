@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"net/http"
 	"testing"
+
+	"baboreborn/backend/server/access"
 )
 
 func TestErrorStatusClassifiesByIdentity(t *testing.T) {
@@ -18,6 +20,8 @@ func TestErrorStatusClassifiesByIdentity(t *testing.T) {
 		{errStorageRead, http.StatusServiceUnavailable},
 		{errStorageWrite, http.StatusServiceUnavailable},
 		{errStorageCommit, http.StatusServiceUnavailable},
+		{access.ErrCentralUnavailable, http.StatusServiceUnavailable},
+		{access.ErrInvalidAccountResponse, http.StatusServiceUnavailable},
 		// Matching text alone must not change the public status.
 		{errors.New("storage_unavailable"), http.StatusForbidden},
 		{errors.New("admin_required"), http.StatusForbidden},

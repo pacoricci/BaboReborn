@@ -1,4 +1,5 @@
 import type { ArenaView } from '../view';
+import { SNIPER } from '../../gameconfig/tuning';
 import type { CombatAudio, AudioLoop } from './combat-audio';
 import { AUDIO } from './limits';
 
@@ -24,7 +25,10 @@ export class SceneAudio {
     this.audio.setListener(listener);
     const loops: AudioLoop[] = [];
     const current = new Map<string, Position>();
-    const move = (key: string, player: ArenaView['player']) => {
+    const move = (
+      key: string,
+      player: Pick<ArenaView['player'], 'x' | 'y' | 'life' | 'visible'>,
+    ) => {
       if (player.visible === false) return;
       const before = this.previous.get(key);
       const speed =
@@ -44,8 +48,7 @@ export class SceneAudio {
         this.audio.sample('roll-stop', player);
     };
     move('self', view.player);
-    for (const actor of view.actors)
-      move(`actor:${actor.id}`, { ...actor, angle: actor.angle ?? 0 });
+    for (const actor of view.actors) move(`actor:${actor.id}`, actor);
     this.previous = current;
     for (const object of view.objects ?? []) {
       if (object.kind === 'flame' || object.kind === 'rocket')
@@ -65,7 +68,7 @@ export class SceneAudio {
     const scoped =
       view.player.visible !== false &&
       view.player.primary === 'sniper' &&
-      (view.camera?.height ?? 0) > 10;
+      (view.camera?.height ?? 0) >= SNIPER.scopeThreshold;
     if (scoped !== this.scoped) this.audio.sample(scoped ? 'scope-in' : 'scope-out');
     this.scoped = scoped;
   }

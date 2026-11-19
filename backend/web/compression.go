@@ -1,7 +1,6 @@
 package web
 
 import (
-	"bytes"
 	"io/fs"
 	"mime"
 	"net/http"
@@ -19,7 +18,7 @@ func acceptsGzip(value string) bool {
 		quality := 1.0
 		for _, parameter := range parts[1:] {
 			key, value, ok := strings.Cut(strings.TrimSpace(parameter), "=")
-			if ok && key == "q" {
+			if ok && strings.EqualFold(key, "q") {
 				parsed, err := strconv.ParseFloat(value, 64)
 				if err != nil || !(parsed >= 0 && parsed <= 1) {
 					quality = 0
@@ -39,7 +38,8 @@ func acceptsGzip(value string) bool {
 }
 
 func compressedHandler(root fs.FS) http.Handler {
-	fallback := http.FileServerFS(root)
+	files := http.FS(root)
+	fallback := http.FileServer(files)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		name := strings.TrimPrefix(r.URL.Path, "/")
 		if strings.HasSuffix(name, ".gz") {
@@ -47,10 +47,11 @@ func compressedHandler(root fs.FS) http.Handler {
 			return
 		}
 		if (r.Method == "GET" || r.Method == "HEAD") && fs.ValidPath(name) {
-			if data, err := fs.ReadFile(root, name+".gz"); err == nil {
+			if compressed, err := files.Open(name + ".gz"); err == nil {
+				defer compressed.Close() //nolint:errcheck // Embedded files are read-only.
 				w.Header().Add("Vary", "Accept-Encoding")
 				// Range offsets describe the original file when the client requests a range.
-				if r.Header.Get("Range") == "" && acceptsGzip(r.Header.Get("Accept-Encoding")) {
+				if r.Header.Get("Range") == "" && acceptsGzip(strings.Join(r.Header.Values("Accept-Encoding"), ",")) {
 					contentType := mime.TypeByExtension(path.Ext(name))
 					if path.Ext(name) == ".glb" {
 						contentType = "model/gltf-binary"
@@ -60,7 +61,7 @@ func compressedHandler(root fs.FS) http.Handler {
 					}
 					w.Header().Set("Content-Type", contentType)
 					w.Header().Set("Content-Encoding", "gzip")
-					http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(data))
+					http.ServeContent(w, r, name, time.Time{}, compressed)
 					return
 				}
 			}

@@ -44,6 +44,14 @@ function Registry(props: { account: string }) {
               : value.kind === 'confirm'
                 ? value.label
                 : '';
+    async function copyCode(code: string) {
+      try {
+        await navigator.clipboard.writeText(code);
+        setFeedback('Code copied.');
+      } catch {
+        setFeedback('Select and copy the code above.');
+      }
+    }
     function download() {
       const url = URL.createObjectURL(new Blob([saved()!.code], { type: 'text/plain' }));
       const link = document.createElement('a');
@@ -121,7 +129,15 @@ function Registry(props: { account: string }) {
             <p class="mono">{initial?.origin}</p>
             <ol class="setup-steps">
               <li>
-                Install the BaboReborn community server on a host reachable at its public address.
+                Configure HTTPS for the registered address using the{' '}
+                <a
+                  href="https://github.com/pacoricci/BaboReborn/blob/main/docs/deployment/DEPLOYMENT.md#associate-a-community-server"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  community deployment guide
+                </a>
+                .
               </li>
               <li>
                 {saved()
@@ -137,12 +153,7 @@ function Registry(props: { account: string }) {
                     <button
                       type="button"
                       disabled={app.busy()}
-                      onClick={() =>
-                        void navigator.clipboard.writeText(pairing().code).then(
-                          () => setFeedback('Code copied.'),
-                          () => setFeedback('Select and copy the code above.'),
-                        )
-                      }
+                      onClick={() => void copyCode(pairing().code)}
                     >
                       Copy code
                     </button>
@@ -150,8 +161,12 @@ function Registry(props: { account: string }) {
                       Download code file
                     </button>
                   </div>
-                  <p class="muted">Start the server with your saved code file:</p>
-                  <code class="setup-command">{`./server -central ${location.origin} -pairing-code-file ./baboreborn-${initial!.id}.pairing`}</code>
+                  <p class="muted">
+                    For Compose, save the code as <code>secrets/server/pairing-code</code>. In your
+                    server’s <code>.env</code>, set <code>CENTRAL_ORIGIN={location.origin}</code>{' '}
+                    and <code>PAIRING_CODE_FILE=/run/config/pairing-code</code>.
+                  </p>
+                  <code class="setup-command">docker compose up -d server</code>
                   <p class="muted">
                     After association, the server appears Online. Creating a room makes it available
                     in Rooms.

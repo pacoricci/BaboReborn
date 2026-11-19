@@ -193,21 +193,21 @@ func (s *Server) run(ctx context.Context, wakes <-chan time.Time, now func() tim
 			}
 		case request := <-s.register:
 			if s.retirement.Load() != nil {
-				request.done <- false
+				request.done <- errRoomStopped
 				continue
 			}
 			s.world.TimeMS = replica.TimeMS()
 			p := request.peer
-			if !r.register(p) {
-				request.done <- false
+			if err := r.register(p); err != nil {
+				request.done <- err
 				continue
 			}
 			if err := r.install(p); err != nil {
 				r.remove(p, 0, string(replication.ProducerOverload))
-				request.done <- false
+				request.done <- errors.New(string(replication.ProducerOverload))
 				continue
 			}
-			request.done <- true
+			request.done <- nil
 		case in := <-s.incoming:
 			s.world.TimeMS = replica.TimeMS()
 			if err := r.receive(in); err != nil && !errors.Is(err, replication.ErrPeer) {

@@ -219,6 +219,9 @@ be redirected to another central.
 
 The server fetches its catalog and selected maps from central at startup and room
 preparation; the community image has no independent map/client bundle.
+After changing the central content catalog, restart community servers so new
+browser sessions and room hosts use the same content revision. A server with an
+older catalog can still appear online while match entry fails.
 
 ## Health and public verification
 
@@ -286,7 +289,9 @@ docker compose run --rm --no-deps central -data-dir /data -storage restore -back
 docker compose run --rm --no-deps server -data-dir /data -storage restore -backup-file /data/restore.sqlite
 ```
 
-Central takes a pre-restore dump and restores transactionally. Community validates
+Central takes a pre-restore dump and checks the restored schema against its
+baseline before committing. The restore role needs database `TEMP` privilege
+and access to PL/pgSQL. Community validates
 SQLite integrity/schema before replacement and keeps a recovery copy. For a lost
 central volume, restore signing/public keys from the same installation with their
 ownership preserved. Restart restored services; check health, association, rooms,
@@ -299,7 +304,8 @@ Copy [`deploy.sh`](../../deploy/docker/deploy.sh) next to `.env` and run it with
 published release; the same command rolls back to an older one:
 
 ```sh
-./deploy.sh v0.3.0
+: "${RELEASE_TAG:?Set RELEASE_TAG to the published version you want to deploy}"
+./deploy.sh "$RELEASE_TAG"
 ```
 
 It requires Bash, curl, Docker Compose, an explicit `COMPOSE_FILE`, and a user
@@ -315,6 +321,12 @@ allowed to run Docker. For that release it:
    `CENTRAL_ORIGIN/healthz` when central runs on the host;
 4. on failure, restores the previous `.env` and Compose files and restarts the
    previous release.
+
+The updater locates data to back up through existing service containers, including
+stopped ones. If you previously ran `docker compose down`, start the previous
+release with its original volumes or take and verify a separate backup before
+updating. This also applies when an external PostgreSQL database survives the
+removal of the central container.
 
 A release that changed the database schema may not restart after a failure; then
 restore the backup it took. `.deploy/history` records each outcome. Backups are
@@ -376,7 +388,8 @@ host can trigger them. Download `deploy.sh` and the systemd units from a release
 that includes them, then enable the timer for the installation directory:
 
 ```sh
-base=https://raw.githubusercontent.com/pacoricci/BaboReborn/v0.3.0/deploy/docker
+: "${RELEASE_TAG:?Set RELEASE_TAG to a published tag that includes the follow timer}"
+base="https://raw.githubusercontent.com/pacoricci/BaboReborn/${RELEASE_TAG}/deploy/docker"
 curl -fsSL -o /opt/baboreborn/deploy.sh "$base/deploy.sh"
 chmod 700 /opt/baboreborn/deploy.sh
 sudo curl -fsSL -o '/etc/systemd/system/baboreborn-follow@.service' "$base/systemd/baboreborn-follow@.service"

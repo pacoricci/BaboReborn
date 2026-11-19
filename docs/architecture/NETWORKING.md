@@ -119,7 +119,13 @@ client, Go, and browser tests. Network changes span `match`, `wire`, `replicatio
 and `transport`.
 
 `make measure-compression` measures snapshot encoding/compression work;
-`make measure-replication` runs the replication harness in `benchmarks/`. Preserve
+`make measure-replication` compares a candidate community server with a saved
+baseline. Start a local central fixture and pass its origin and the baseline
+directory, for example
+`MEASURE_ARGS='--central http://127.0.0.1:18090 --baseline /path/to/baseline' make measure-replication`.
+The directory must contain the baseline source tree in `source/`, its compiled
+`server` executable, and a `manifest.json` recording that executable’s SHA-256
+in `serverSHA256`. Preserve
 the commit, scenario, population, cadence, compression negotiation, and raw results
 when comparing changes. Distinguish payload from transport bytes, capture from
 delivery, and writes from receipt. Measure state age, corrections, interpolation

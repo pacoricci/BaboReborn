@@ -19,8 +19,6 @@ trap 'exit 0' HUP INT TERM
 export BABOREBORN_DEV_DIRECTORY="$suite_directory"
 export BABOREBORN_DEV_SERVER_HOST=127.0.0.1
 export BABOREBORN_DEV_PORT_OFFSET=${BABOREBORN_BROWSER_PORT_OFFSET:-10000}
-# Exercise the CDN boundary with a second origin backed by the same public content handler.
-export BABOREBORN_DEV_CONTENT_ORIGIN="http://localhost:$((18090 + BABOREBORN_DEV_PORT_OFFSET))"
 sh scripts/dev/dev-stack.sh &
 stack_pid=$!
 wait "$stack_pid"

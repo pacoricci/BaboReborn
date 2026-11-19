@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -112,6 +113,61 @@ func TestRunBackoffAndSuccessReset(t *testing.T) {
 	}
 }
 
+func TestPairingRecoveryClaimsWithTheCodeAndAcknowledgesWithTheServerID(t *testing.T) {
+	code := strings.Repeat("c", 43)
+	serverID := strings.Repeat("a", 32)
+	var actions []string
+	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		var packet registry.Packet
+		if err := json.NewDecoder(r.Body).Decode(&packet); err != nil {
+			t.Error(err)
+			return
+		}
+		if r.URL.Path == "/registry/v1/nonce" {
+			var nonce registry.NonceRequest
+			if err := packet.Verify(&nonce); err != nil {
+				t.Error(err)
+				return
+			}
+			switch nonce.Purpose {
+			case "claim":
+				if nonce.Code != code || nonce.ServerID != "" {
+					t.Error("claim nonce must identify the registration only by its code")
+				}
+			case "ack":
+				if nonce.Code != "" || nonce.ServerID != serverID {
+					t.Error("ack nonce must identify the claimed registration by ID")
+				}
+			default:
+				t.Errorf("unexpected nonce purpose %q", nonce.Purpose)
+			}
+			actions = append(actions, nonce.Purpose)
+			respond(t, w, http.StatusOK, map[string]string{"nonce": "challenge"})
+			return
+		}
+		respond(t, w, http.StatusOK, map[string]string{"response": "signed"})
+	})
+	_, pending, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.current.ID, c.current.Revision = strings.Repeat("b", 32), 9
+	c.code, c.pending = code, pending
+	if c.Snapshot().ID != "" {
+		t.Fatal("pending recovery still admits the previous registration")
+	}
+	c.Verify = func(_ string, _ string, out any) error {
+		*out.(*registry.Descriptor) = registry.Descriptor{ID: serverID, Revision: 2, PublicKey: registry.Public(pending)}
+		return nil
+	}
+	if err := c.Step(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(actions, ",") != "claim,ack" || c.Snapshot().PublicKey != registry.Public(pending) {
+		t.Fatal("recovery did not install and acknowledge the new key")
+	}
+}
+
 func TestRunTerminalAndRevocation(t *testing.T) {
 	for _, code := range []string{"invalid_pairing_code", "installation_revoked"} {
 		t.Run(code, func(t *testing.T) {
@@ -158,6 +214,39 @@ func TestRunCancellation(t *testing.T) {
 	c.Run(ctx)
 	if calls != 1 {
 		t.Fatal("cancelled run made a request")
+	}
+}
+
+func TestRevocationDuringAcknowledgmentRetiresTheInstallation(t *testing.T) {
+	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/registry/v1/nonce" {
+			var packet registry.Packet
+			var nonce registry.NonceRequest
+			if err := json.NewDecoder(r.Body).Decode(&packet); err != nil {
+				t.Error(err)
+				return
+			}
+			if err := packet.Verify(&nonce); err != nil {
+				t.Error(err)
+				return
+			}
+			if nonce.Purpose == "ack" {
+				respond(t, w, http.StatusConflict, map[string]any{"error": "installation_revoked", "recoverable": false})
+				return
+			}
+			respond(t, w, http.StatusOK, map[string]string{"nonce": "challenge"})
+			return
+		}
+		respond(t, w, http.StatusOK, map[string]string{"response": "signed"})
+	})
+	c.current.Status = "active"
+	var applied string
+	c.Apply = func(_ context.Context, d registry.Descriptor, _ ed25519.PrivateKey) error {
+		applied = d.Status
+		return nil
+	}
+	if err := c.Step(context.Background()); err == nil || applied != "removed" || c.Snapshot().Status != applied {
+		t.Fatalf("revocation during ack: error=%v, applied=%q, state=%q", err, applied, c.Snapshot().Status)
 	}
 }
 

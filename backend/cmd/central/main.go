@@ -83,8 +83,8 @@ func run() (err error) {
 			return err
 		}
 		*origin = canonical
-		if !*development && *cert == "" {
-			return fmt.Errorf("TLS certificate required for public serving")
+		if err := identity.ValidateListener(*addr, *development, *cert != ""); err != nil {
+			return err
 		}
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
@@ -151,13 +151,12 @@ func run() (err error) {
 		<-cleanupDone
 	}()
 	s := &http.Server{Addr: *addr, Handler: service.Handler(), ReadHeaderTimeout: 5 * time.Second}
+	shutdownDone := make(chan error, 1)
 	go func() {
 		<-ctx.Done()
 		timeout, done := context.WithTimeout(context.Background(), 3*time.Second)
 		defer done()
-		if err := s.Shutdown(timeout); err != nil {
-			log.Printf("HTTP shutdown: %v", err)
-		}
+		shutdownDone <- s.Shutdown(timeout)
 	}()
 	log.Printf("Portal identity v1 ready on %s", *addr)
 	if *cert != "" {
@@ -166,7 +165,8 @@ func run() (err error) {
 		err = s.ListenAndServe()
 	}
 	if err == http.ErrServerClosed {
-		return nil
+		// Closing the listener precedes draining the handlers that still use storage.
+		return <-shutdownDone
 	}
 	return err
 }

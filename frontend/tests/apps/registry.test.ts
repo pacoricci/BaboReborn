@@ -131,6 +131,35 @@ void test('registry polling preserves drafts and stale writes require reopening 
   );
 });
 
+void test('removal sends the revision shown when settings opened even after a newer poll', async (t) => {
+  let revision = 1;
+  const writes: unknown[] = [];
+  t.mock.method(globalThis, 'fetch', (_url: string, options: RequestInit) => {
+    if (options.method === 'GET') return Promise.resolve(Response.json([{ ...server, revision }]));
+    assert.equal(options.method, 'DELETE');
+    assert.ok(typeof options.body === 'string');
+    writes.push(JSON.parse(options.body) as unknown);
+    return Promise.resolve(Response.json({ error: 'stale_revision' }, { status: 409 }));
+  });
+  const { value: app } = queryScope((client) =>
+    createRegistry(
+      () => 'owner',
+      client,
+      () => true,
+    ),
+  );
+  await flushQueries();
+  app.settings(app.items()[0]!);
+  app.createForm(app.panel()!).remove();
+  revision++;
+  await app.refresh();
+  const confirmation = app.createForm(app.panel()!);
+  await confirmation.submit();
+  assert.deepEqual(writes, [{ revision: 1 }]);
+  assert.match(confirmation.feedback(), /changed while you were editing/);
+  assert.equal(app.panel()?.kind, 'confirm');
+});
+
 void test('registry pending writes block duplicate submits and closing; refresh failure preserves a saved result', async (t) => {
   let finish!: (response: Response) => void;
   const pending = new Promise<Response>((resolve) => {

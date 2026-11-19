@@ -53,3 +53,12 @@ void test('room replies reject unsafe identities, invalid capacity and unconfirm
     assert.throws(() => parseManagedRooms(value));
   }
 });
+
+void test('catalog map names accept up to 80 Unicode code points', () => {
+  const map = { id: 'yard', name: '🌲'.repeat(80), ctf: false };
+  assert.deepEqual(parseManagedRooms({ ...directory, maps: [map] }).maps, [map]);
+  assert.throws(() =>
+    parseManagedRooms({ ...directory, maps: [{ ...map, name: map.name + 'x' }] }),
+  );
+  assert.throws(() => parseManagedRooms({ ...directory, maps: [{ ...map, name: ' ' }] }));
+});

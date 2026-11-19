@@ -64,7 +64,7 @@ export class CombatAudio {
   }
   setListener(position: Vec2): void {
     this.listener = position;
-    for (const voice of this.loopVoices) this.mix(voice);
+    for (const voice of this.loopVoices) if (!voice.cancelled) this.mix(voice);
   }
   stop(): void {
     for (const voice of this.voices) {
@@ -98,17 +98,17 @@ export class CombatAudio {
   private start(kind: AudioSample, position?: Vec2, loop = false, level = 1): Voice | undefined {
     const ctx = this.context;
     if (this.disposed || !this.enabled || document.hidden || ctx?.state !== 'running') return;
-    const samples = sampleTakes(kind),
-      take = this.takes.get(kind) ?? 0;
-    const sample = samples[take % samples.length]!;
-    const buffer = this.buffers.get(sample.file);
-    if (!buffer || (loop && this.loopVoices.size >= AUDIO.loops)) return;
+    if (loop && this.loopVoices.size >= AUDIO.loops) return;
     if (details.has(kind) && this.voices.size >= AUDIO.detailVoices) return;
     if (
       this.voices.size >=
       (kind === 'hit' || kind === 'damage' ? AUDIO.combatVoices : AUDIO.ordinaryVoices)
     )
       return;
+    const samples = sampleTakes(kind).filter((sample) => this.buffers.has(sample.file));
+    if (!samples.length) return;
+    const take = (this.takes.get(kind) ?? 0) % samples.length;
+    const sample = samples[take]!;
     this.takes.set(kind, (take + 1) % samples.length);
     const voice: Voice = {
       source: ctx.createBufferSource(),
@@ -120,7 +120,7 @@ export class CombatAudio {
       level,
       cancelled: false,
     };
-    voice.source.buffer = buffer;
+    voice.source.buffer = this.buffers.get(sample.file)!;
     voice.source.loop = loop;
     voice.source.connect(voice.gain);
     voice.gain.connect(voice.pan);
@@ -166,6 +166,7 @@ export class CombatAudio {
     const keys = new Set(wanted.map((loop) => loop.key));
     for (const [key, voice] of this.loops) {
       if (keys.has(key)) continue;
+      voice.cancelled = true;
       voice.gain.gain.setTargetAtTime(0, this.context!.currentTime, AUDIO.loopFadeSeconds);
       voice.source.stop(this.context!.currentTime + AUDIO.loopFadeSeconds * 3);
       this.loops.delete(key);
@@ -196,7 +197,7 @@ export class CombatAudio {
       await this.context.resume();
       if (this.disposed) return;
       const ctx = this.context;
-      this.loading ??= Promise.all(
+      this.loading ??= Promise.allSettled(
         [...new Set((Object.keys(AUDIO_SAMPLES) as AudioSample[]).flatMap(sampleFiles))].map(
           async (file) => {
             if (this.buffers.has(file)) return;
@@ -206,11 +207,9 @@ export class CombatAudio {
             if (!this.disposed) this.buffers.set(file, decoded);
           },
         ),
-      )
-        .then(() => undefined)
-        .catch(() => {
-          this.loading = undefined;
-        });
+      ).then((files) => {
+        if (files.some((file) => file.status === 'rejected')) this.loading = undefined;
+      });
       await this.loading;
     } catch {
       /* Audio is optional; controls must remain usable. */

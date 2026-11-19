@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"log"
@@ -10,11 +11,13 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
 	"baboreborn/backend/compatibility"
 	"baboreborn/backend/content"
+	"baboreborn/backend/identity"
 	"baboreborn/backend/server/access"
 	"baboreborn/backend/server/administration"
 	"baboreborn/backend/server/hosting"
@@ -55,8 +58,8 @@ func run() (err error) {
 		if (*cert == "") != (*key == "") {
 			return fmt.Errorf("tls-cert and tls-key must be provided together")
 		}
-		if !*development && *cert == "" {
-			return fmt.Errorf("TLS is required outside loopback development")
+		if err := identity.ValidateListener(*addr, *development, *cert != ""); err != nil {
+			return err
 		}
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
@@ -65,6 +68,9 @@ func run() (err error) {
 	defer end()
 	if *operation == "restore" {
 		return storage.RestoreLocal(startup, *directory, *backup)
+	}
+	if *operation == "backup" {
+		return storage.BackupLocal(startup, *directory, *backup)
 	}
 	local, err := storage.OpenLocal(startup, *directory)
 	if err != nil {
@@ -77,9 +83,6 @@ func run() (err error) {
 	}()
 	if *operation == "initialize" {
 		return nil
-	}
-	if *operation == "backup" {
-		return local.Backup(startup, *backup)
 	}
 	reg, err := registration.Open(startup, local.DB, *central, *pairing, *development, compatibility.Current())
 	if err != nil {
@@ -122,19 +125,28 @@ func run() (err error) {
 	if err = auth.RefreshKeys(startup); err != nil {
 		log.Printf("Central key refresh unavailable; cached keys retained")
 	}
-	go auth.Run(ctx)
-	go admin.Run(ctx)
-	go reg.Run(ctx)
+	var workers sync.WaitGroup
+	workers.Go(func() { auth.Run(ctx) })
+	workers.Go(func() { admin.Run(ctx) })
+	workers.Go(func() { reg.Run(ctx) })
+	defer func() {
+		cancel()
+		workers.Wait()
+	}()
 	base := routes(rooms, transport.LatencyHandler(ctx, auth.Origin()), *diagnostics)
 	server := &http.Server{Addr: *addr, Handler: auth.CORS(reg.Handler(admin.Handler(base))), ReadHeaderTimeout: 5 * time.Second}
-	go func() {
+	shutdownDone := make(chan error, 1)
+	workers.Go(func() {
 		<-ctx.Done()
 		shutdown, done := context.WithTimeout(context.Background(), 3*time.Second)
 		defer done()
-		if err := server.Shutdown(shutdown); err != nil {
-			log.Printf("HTTP shutdown: %v", err)
+		shutdownErr := server.Shutdown(shutdown)
+		if shutdownErr != nil {
+			// Expired handlers must release their connections before storage closes.
+			shutdownErr = errors.Join(shutdownErr, server.Close())
 		}
-	}()
+		shutdownDone <- shutdownErr
+	})
 	log.Printf("Server %s listening at %s with %d persistent rooms", strings.TrimSpace(reg.Snapshot().ID), *addr, len(rooms.Directory().Rooms))
 	if *cert != "" {
 		err = server.ListenAndServeTLS(*cert, *key)
@@ -142,7 +154,7 @@ func run() (err error) {
 		err = server.ListenAndServe()
 	}
 	if err == http.ErrServerClosed {
-		return nil
+		return <-shutdownDone
 	}
 	return err
 }

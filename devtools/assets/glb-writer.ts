@@ -21,7 +21,14 @@ export function modelGLB(root: TransformNode): Buffer {
     const encoded = indices ? new Uint32Array(values) : new Float32Array(values);
     const bytes = Buffer.from(encoded.buffer);
     // Bounds describe the stored values; discard platform-specific float64 rounding here too.
-    const stored = Array.from(encoded);
+    const min = Array<number>(components).fill(Infinity);
+    const max = Array<number>(components).fill(-Infinity);
+    for (let i = 0; i < encoded.length; i++) {
+      const c = i % components;
+      const value = encoded[i]!;
+      min[c] = Math.min(min[c]!, value);
+      max[c] = Math.max(max[c]!, value);
+    }
     views.push({
       buffer: 0,
       byteOffset: byteLength,
@@ -35,12 +42,8 @@ export function modelGLB(root: TransformNode): Buffer {
       componentType: indices ? 5125 : 5126,
       count: values.length / components,
       type: components === 3 ? 'VEC3' : components === 2 ? 'VEC2' : 'SCALAR',
-      min: Array.from({ length: components }, (_, c) =>
-        Math.min(...stored.filter((_, i) => i % components === c)),
-      ),
-      max: Array.from({ length: components }, (_, c) =>
-        Math.max(...stored.filter((_, i) => i % components === c)),
-      ),
+      min,
+      max,
     });
     return accessors.length - 1;
   }

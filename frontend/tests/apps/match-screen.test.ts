@@ -66,14 +66,14 @@ void test('individual and team results preserve ordering, ties, self labels and 
     { id: 1, team: 'blue', score: 3, kills: 3, deaths: 1 },
   ];
   const original = structuredClone(match.ranking);
-  const individual = presentResults(match, [player, other], 1);
+  const individual = presentResults(match, [player, other], 1, 'Q');
   assert.equal(individual.summary, 'Tied at 3 points');
   assert.equal(individual.rows[0]!.name, other.nickname);
   assert.match(individual.rows[1]!.name, /\(you\)/);
-  assert.match(individual.notice, /left-click/);
+  assert.match(individual.notice, /press Q in the arena/);
   match.rules.mode = 'ctf';
   match.scores = { blue: 7, red: 2 };
-  const teams = presentResults(match, [player, other], 1);
+  const teams = presentResults(match, [player, other], 1, 'Q');
   assert.equal(teams.summary, 'Blue team wins · 7 — 2');
   assert.equal(teams.rows[0]!.team, 'blue');
   assert.deepEqual(teams.teams, [
@@ -87,11 +87,11 @@ void test('individual and team results preserve ordering, ties, self labels and 
   assert.equal(teams.rows[1]!.name, other.nickname);
   assert.equal(individual.teams, undefined);
   match.rules.mode = 'tdm';
-  assert.equal(presentResults(match, [player, other], 1).teams?.[0]?.unit, 'points');
+  assert.equal(presentResults(match, [player, other], 1, 'Q').teams?.[0]?.unit, 'points');
   match.rules.mode = 'ctf';
   assert.deepEqual(match.ranking, original);
   match.rules.forceRespawn = true;
-  assert.match(presentResults(match, [player, other], 1).notice, /automatically/);
+  assert.match(presentResults(match, [player, other], 1, 'Q').notice, /automatically/);
 });
 void test('disposed screen ignores late lifecycle callbacks', () => {
   const { screen, refresh } = fixture();

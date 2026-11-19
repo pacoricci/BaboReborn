@@ -28,7 +28,11 @@ func configuredRoom(c hosting.Config, arenas []maps.Arena, origins []string, cat
 		return nil, err
 	}
 	world.ConfigureSkins(catalog.SkinIDs(), catalog.DefaultSkin)
-	if err := world.ConfigureRotation(arenas, func(g core.Grid) bots.Navigator { return navigation.New(g) }); err != nil {
+	var navigator func(core.Grid) bots.Navigator
+	if c.Bots > 0 {
+		navigator = func(g core.Grid) bots.Navigator { return navigation.New(g) }
+	}
+	if err := world.ConfigureRotation(arenas, navigator); err != nil {
 		return nil, err
 	}
 	rules := match.DefaultRules()
@@ -40,9 +44,8 @@ func configuredRoom(c hosting.Config, arenas []maps.Arena, origins []string, cat
 	if err := world.Configure(rules); err != nil {
 		return nil, err
 	}
-	nav := navigation.New(world.Geometry.Grid)
 	for i := 0; i < c.Bots; i++ {
-		if _, err := world.AddBot(bots.NewSimple(bots.Standard(), uint32(9109+i)), nav); err != nil {
+		if _, err := world.AddBot(bots.NewSimple(bots.Standard(), uint32(9109+i)), nil); err != nil {
 			return nil, err
 		}
 	}

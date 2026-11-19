@@ -1,4 +1,6 @@
 import type { RoomConfig } from '../../contracts/server';
+export const MAX_ROTATION_MAPS = 16;
+
 export function roomRulesChanged(before: RoomConfig, after: RoomConfig): boolean {
   return (
     (
@@ -30,6 +32,7 @@ export function validateRoom(config: RoomConfig): string | null {
     if (!Number.isSafeInteger(value) || value < min || value > max) return 'Check the room limits.';
   }
   if (config.bots >= config.capacity) return 'Leave at least one slot for a person.';
-  if (!config.rotation.length || config.rotation.length > 16) return 'Choose 1–16 maps.';
+  if (!config.rotation.length || config.rotation.length > MAX_ROTATION_MAPS)
+    return `Choose 1–${MAX_ROTATION_MAPS} maps.`;
   return null;
 }

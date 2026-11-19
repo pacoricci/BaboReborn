@@ -129,6 +129,34 @@ func TestMinibotRemovedOnOwnerDeath(t *testing.T) {
 	}
 }
 
+func TestImmediateRespawnDoesNotInheritTurretOrAttachedFire(t *testing.T) {
+	w, attacker, victim := equipPair()
+	w.Rules.RespawnTicks, w.Rules.ForceRespawn = 0, true
+	oldLife := victim.Life
+	position := core.Vec3{X: victim.State.X, Y: victim.State.Y, Z: core.Radius}
+	turret := w.projectile("minibot", victim.ID, core.Flight{Position: position})
+	flame := w.projectile("flame", attacker.ID, core.Flight{Position: position})
+	w.flame(flame)
+	if flame.Attached != victim.ID {
+		t.Fatal("flame fixture did not attach")
+	}
+	victim.body.HP = 0
+	w.resolveDeaths(attacker.ID, "smg")
+	w.Step()
+	if victim.Life == oldLife || victim.Status != "alive" {
+		t.Fatal("victim did not respawn")
+	}
+	if turret.Expires != w.Tick || len(w.Projectiles) != 1 || w.Projectiles[0] != flame || flame.Attached != 0 || flame.Position.X != position.X || flame.Position.Y != position.Y {
+		t.Fatal("previous life effects followed the respawn")
+	}
+	for _, event := range w.Events {
+		if event.Signal == "minibot-end" && event.Owner == victim.ID && event.Life == oldLife {
+			return
+		}
+	}
+	t.Fatal("turret end was not attributed to its owner's original life")
+}
+
 func TestPhotonPersistentPulsesAndOcclusion(t *testing.T) {
 	w, a, b := equipPair()
 	a.State.X = 4

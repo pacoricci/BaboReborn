@@ -32,11 +32,12 @@ type Projectile struct {
 	Expires       int
 	Attached      int
 	core.Flight
-	ownerLife  int
-	end        core.Vec3
-	locked     bool
-	stickUntil int
-	nextDamage int
+	ownerLife    int
+	attachedLife int
+	end          core.Vec3
+	locked       bool
+	stickUntil   int
+	nextDamage   int
 }
 
 func (w *World) addItem(kind, primary string, flight core.Flight) {
@@ -260,7 +261,7 @@ func (w *World) updateEntities() {
 		if p.Expires > w.Tick {
 			live = append(live, p)
 		} else if p.Kind == "minibot" {
-			w.signal("minibot-end", p.Owner, p.Position)
+			w.event(Event{Kind: "signal", Owner: p.Owner, Life: p.ownerLife, Signal: "minibot-end", Position: p.Position})
 		} else if p.Kind == "flame" {
 			w.signal("fire-end", p.Owner, p.Position)
 		}
@@ -273,7 +274,7 @@ func (w *World) flame(f *Projectile) {
 	}
 	if f.Attached != 0 {
 		p := w.Find(f.Attached)
-		if p == nil || p.Status != "alive" || w.Tick >= f.stickUntil {
+		if p == nil || p.Status != "alive" || p.Life != f.attachedLife || w.Tick >= f.stickUntil {
 			f.Attached = 0
 			f.stickUntil = w.Tick + durationTicks(gameconfig.MolotovReattachDelaySeconds)
 			f.locked = false
@@ -288,6 +289,7 @@ func (w *World) flame(f *Projectile) {
 			}
 			if math.Sqrt(((p.State.X-f.Position.X)*(p.State.X-f.Position.X))+((p.State.Y-f.Position.Y)*(p.State.Y-f.Position.Y))+((core.Radius-f.Position.Z)*(core.Radius-f.Position.Z))) <= gameconfig.MolotovAttachRadius {
 				f.Attached = p.ID
+				f.attachedLife = p.Life
 				f.stickUntil = w.Tick + durationTicks(gameconfig.MolotovAttachSeconds)
 				f.locked = true
 				break

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -41,7 +42,11 @@ func (s *Service) scanServer(row serverScanner) (registry.Descriptor, error) {
 	if s.VerifierRegistry == nil || contract != s.contractStamp() {
 		d.Compatible = false
 	}
-	cutoff := s.now().Add(-registry.Presence)
+	now := s.now()
+	if !d.TransferAccepted && d.TransferExpiresAt != nil && !d.TransferExpiresAt.After(now) {
+		d.TransferTo, d.TransferExpiresAt = "", nil
+	}
+	cutoff := now.Add(-registry.Presence)
 	d.Online = d.Status == "active" && d.AppliedRevision == d.Revision && d.Compatible && d.LastSeenAt != nil && d.LastVerifiedAt != nil && d.LastSeenAt.After(cutoff) && d.LastVerifiedAt.After(cutoff)
 	return d, nil
 }
@@ -59,8 +64,8 @@ func (s *Service) queryServers(ctx context.Context, account string, all bool) ([
 	query := serverSelect + " WHERE status <> 'removed'"
 	args := []any{}
 	if account != "" {
-		query += " AND (owner_id=$1 OR transfer_to=$1)"
-		args = append(args, account)
+		query += " AND (owner_id=$1 OR (transfer_to=$1 AND (transfer_accepted OR transfer_expires_at IS NULL OR transfer_expires_at>$2)))"
+		args = append(args, account, s.now())
 	}
 	query += " ORDER BY name,id"
 	rows, err := s.DB.QueryContext(ctx, query, args...)
@@ -99,9 +104,13 @@ func registryEvent(ctx context.Context, tx *sql.Tx, d registry.Descriptor, actor
 	return err
 }
 func (s *Service) manageServers(w http.ResponseWriter, r *http.Request) {
-	current, err := s.session(r)
-	if err != nil {
-		identity.Error(w, http.StatusUnauthorized, "login_required")
+	if r.PathValue("action") != "" && r.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		identity.Error(w, http.StatusMethodNotAllowed, "method_not_allowed")
+		return
+	}
+	current, ok := s.requireSession(w, r, "login_required")
+	if !ok {
 		return
 	}
 	if r.Method != "GET" && !identity.SameOrigin(r, s.Origin) {
@@ -109,24 +118,27 @@ func (s *Service) manageServers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Expired invitations never keep an owner's registration locked.
-	if _, err = s.DB.ExecContext(r.Context(), "UPDATE registered_servers SET transfer_to=NULL,transfer_expires_at=NULL WHERE NOT transfer_accepted AND transfer_expires_at <= $1", s.now()); err != nil {
+	if _, err := s.DB.ExecContext(r.Context(), "UPDATE registered_servers SET transfer_to=NULL,transfer_expires_at=NULL WHERE (owner_id=$2 OR transfer_to=$2) AND NOT transfer_accepted AND transfer_expires_at <= $1", s.now(), current.Account); err != nil {
 		identity.Error(w, http.StatusServiceUnavailable, "storage_unavailable")
 		return
 	}
 	if r.Method == "GET" {
+		if id := r.PathValue("id"); id != "" {
+			d, err := s.readServer(r.Context(), s.DB, id, false)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				identity.Error(w, http.StatusServiceUnavailable, "storage_unavailable")
+				return
+			}
+			if server, visible := s.managementView(d, current.Account); visible && err == nil {
+				identity.JSON(w, http.StatusOK, server)
+			} else {
+				identity.Error(w, http.StatusNotFound, "server_not_found")
+			}
+			return
+		}
 		ds, err := s.managementServers(r.Context(), current.Account)
 		if err != nil {
 			identity.Error(w, http.StatusServiceUnavailable, "storage_unavailable")
-			return
-		}
-		if id := r.PathValue("id"); id != "" {
-			for _, d := range ds {
-				if d.ID == id {
-					identity.JSON(w, http.StatusOK, d)
-					return
-				}
-			}
-			identity.Error(w, http.StatusNotFound, "server_not_found")
 			return
 		}
 		identity.JSON(w, http.StatusOK, ds)
@@ -137,11 +149,13 @@ func (s *Service) manageServers(w http.ResponseWriter, r *http.Request) {
 		Region   string `json:"region"`
 		Origin   string `json:"origin"`
 		Account  string `json:"account"`
-		Revision int64  `json:"revision"`
+		Revision *int64 `json:"revision"`
 	}
-	if r.Method != "DELETE" && identity.Decode(w, r, &input) != nil {
-		identity.Error(w, http.StatusBadRequest, "invalid_request")
-		return
+	if r.Method != http.MethodDelete || r.ContentLength != 0 {
+		if err := identity.Decode(w, r, &input); err != nil && (r.Method != http.MethodDelete || !errors.Is(err, io.EOF)) {
+			identity.Error(w, http.StatusBadRequest, "invalid_request")
+			return
+		}
 	}
 	tx, err := s.DB.BeginTx(r.Context(), nil)
 	if err != nil {
@@ -173,11 +187,19 @@ func (s *Service) manageServers(w http.ResponseWriter, r *http.Request) {
 		}
 		var used int
 		err = tx.QueryRowContext(r.Context(), "SELECT count(*) FROM registered_servers WHERE status <> 'removed' AND (origin=$1 OR candidate_origin=$1)", input.Origin).Scan(&used)
-		if err != nil || used != 0 {
+		if err != nil {
+			fail(http.StatusServiceUnavailable, "storage_unavailable")
+			return
+		}
+		if used != 0 {
 			fail(http.StatusConflict, "origin_already_registered")
 			return
 		}
-		if err = tx.QueryRowContext(r.Context(), "SELECT count(*) FROM registered_servers WHERE owner_id=$1 AND status='pending'", current.Account).Scan(&used); err != nil || used >= 10 {
+		if err = tx.QueryRowContext(r.Context(), "SELECT count(*) FROM registered_servers WHERE owner_id=$1 AND status='pending'", current.Account).Scan(&used); err != nil {
+			fail(http.StatusServiceUnavailable, "storage_unavailable")
+			return
+		}
+		if used >= 10 {
 			fail(http.StatusTooManyRequests, "pending_registration_limit")
 			return
 		}
@@ -193,6 +215,10 @@ func (s *Service) manageServers(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		d, err = s.readServer(r.Context(), tx, id, true)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			fail(http.StatusServiceUnavailable, "storage_unavailable")
+			return
+		}
 		if err != nil || d.Status == "removed" {
 			fail(http.StatusNotFound, "server_not_found")
 			return
@@ -202,7 +228,8 @@ func (s *Service) manageServers(w http.ResponseWriter, r *http.Request) {
 			fail(http.StatusForbidden, "owner_required")
 			return
 		}
-		if r.Method != "DELETE" && input.Revision != d.Revision {
+		// Older clients omit the DELETE precondition. Compare a supplied revision under the row lock.
+		if (input.Revision == nil && r.Method != http.MethodDelete) || (input.Revision != nil && *input.Revision != d.Revision) {
 			fail(http.StatusConflict, "stale_revision")
 			return
 		}
@@ -230,7 +257,11 @@ func (s *Service) manageServers(w http.ResponseWriter, r *http.Request) {
 			}
 			var used int
 			err = tx.QueryRowContext(r.Context(), "SELECT count(*) FROM registered_servers WHERE id<>$1 AND status<>'removed' AND (origin=$2 OR candidate_origin=$2)", id, input.Origin).Scan(&used)
-			if err != nil || used != 0 {
+			if err != nil {
+				fail(http.StatusServiceUnavailable, "storage_unavailable")
+				return
+			}
+			if used != 0 {
 				fail(http.StatusConflict, "origin_already_registered")
 				return
 			}
@@ -251,8 +282,13 @@ func (s *Service) manageServers(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			var account string
-			if tx.QueryRowContext(r.Context(), "SELECT id FROM accounts WHERE id=$1", input.Account).Scan(&account) != nil {
+			err = tx.QueryRowContext(r.Context(), "SELECT id FROM accounts WHERE id=$1", input.Account).Scan(&account)
+			if errors.Is(err, sql.ErrNoRows) {
 				fail(http.StatusBadRequest, "account_not_found")
+				return
+			}
+			if err != nil {
+				fail(http.StatusServiceUnavailable, "storage_unavailable")
 				return
 			}
 			if d.TransferTo != "" {
@@ -337,8 +373,14 @@ func (s *Service) registryRequest(w http.ResponseWriter, r *http.Request) {
 		AND purpose=$4 AND server_id=CASE WHEN $4='claim'
 			THEN (SELECT server_id FROM pairing_codes WHERE credential_hash=$6)
 			ELSE $5 END RETURNING nonce`, input.Nonce, packet.Key, s.now(), input.Action, input.ServerID, identity.Hash(input.Code)).Scan(&nonce)
+	if errors.Is(err, sql.ErrNoRows) {
+		// The installation obtains a new challenge on every retry, including
+		// when this request arrived after its nonce expired.
+		identity.JSON(w, http.StatusUnauthorized, map[string]any{"error": "invalid_nonce", "recoverable": true})
+		return
+	}
 	if err != nil {
-		identity.Error(w, http.StatusUnauthorized, "invalid_nonce")
+		identity.Error(w, http.StatusServiceUnavailable, "storage_unavailable")
 		return
 	}
 	d, err := s.registryOperation(r.Context(), packet.Key, input)
@@ -363,15 +405,24 @@ func (s *Service) registryOperation(ctx context.Context, key string, input regis
 		var claimed string
 		var expires time.Time
 		err := s.DB.QueryRowContext(ctx, "SELECT server_id,claimed_key,expires_at FROM pairing_codes WHERE credential_hash=$1", identity.Hash(input.Code)).Scan(&id, &claimed, &expires)
-		if err != nil || claimed != "" && claimed != key || claimed == "" && !expires.After(s.now()) {
+		if errors.Is(err, sql.ErrNoRows) {
+			return registry.Descriptor{}, fmt.Errorf("invalid_pairing_code")
+		}
+		if err != nil {
+			return registry.Descriptor{}, err
+		}
+		if claimed != "" && claimed != key || claimed == "" && !expires.After(s.now()) {
 			return registry.Descriptor{}, fmt.Errorf("invalid_pairing_code")
 		}
 	} else if input.Action != "heartbeat" && input.Action != "ack" {
 		return registry.Descriptor{}, fmt.Errorf("invalid_registry_action")
 	}
 	before, err := s.readServer(ctx, s.DB, id, false)
-	if err != nil {
+	if errors.Is(err, sql.ErrNoRows) {
 		return before, fmt.Errorf("server_not_found")
+	}
+	if err != nil {
+		return before, err
 	}
 	if input.Action != "claim" && before.PublicKey != key {
 		return before, fmt.Errorf("installation_revoked")
@@ -429,7 +480,13 @@ func (s *Service) registryOperation(ctx context.Context, key string, input regis
 		var claimed string
 		var expires time.Time
 		err = tx.QueryRowContext(ctx, "SELECT claimed_key,expires_at FROM pairing_codes WHERE credential_hash=$1 AND server_id=$2 FOR UPDATE", identity.Hash(input.Code), id).Scan(&claimed, &expires)
-		if err != nil || claimed != "" && claimed != key || claimed == "" && !expires.After(s.now()) {
+		if errors.Is(err, sql.ErrNoRows) {
+			return d, fmt.Errorf("invalid_pairing_code")
+		}
+		if err != nil {
+			return d, err
+		}
+		if claimed != "" && claimed != key || claimed == "" && !expires.After(s.now()) {
 			return d, fmt.Errorf("invalid_pairing_code")
 		}
 		if claimed == "" {
@@ -449,8 +506,12 @@ func (s *Service) registryOperation(ctx context.Context, key string, input regis
 			return d, fmt.Errorf("installation_revoked")
 		}
 	case "heartbeat":
+		if d.LastSeenAt != nil && d.LastSeenAt.After(checkedAt) {
+			// A newer heartbeat completed while this one was probing the server.
+			return d, nil
+		}
 		if probeErr != nil {
-			_, err = tx.ExecContext(ctx, "UPDATE registered_servers SET last_seen_at=$2,last_verified_at=NULL,last_error=$3,compatible=$4 WHERE id=$1", id, s.now(), probeErr.Error(), probeErr.Error() != "incompatible_server" && d.Compatible)
+			_, err = tx.ExecContext(ctx, "UPDATE registered_servers SET last_seen_at=$2,last_verified_at=NULL,last_error=$3,compatible=$4 WHERE id=$1", id, checkedAt, probeErr.Error(), probeErr.Error() != "incompatible_server" && d.Compatible)
 		} else {
 			origin := d.Origin
 			candidate := d.CandidateOrigin
@@ -461,7 +522,7 @@ func (s *Service) registryOperation(ctx context.Context, key string, input regis
 			} else if candidate != "" {
 				message = "candidate_origin_verification_failed"
 			}
-			_, err = tx.ExecContext(ctx, "UPDATE registered_servers SET origin=$2,candidate_origin=$3,last_seen_at=$4,last_verified_at=$4,compatible=TRUE,last_error=$5,verified_contract=$6 WHERE id=$1", id, origin, candidate, s.now(), message, s.contractStamp())
+			_, err = tx.ExecContext(ctx, "UPDATE registered_servers SET origin=$2,candidate_origin=$3,last_seen_at=$4,last_verified_at=$4,compatible=TRUE,last_error=$5,verified_contract=$6 WHERE id=$1", id, origin, candidate, checkedAt, message, s.contractStamp())
 		}
 	case "ack":
 		if input.Revision != d.Revision {

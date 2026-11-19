@@ -69,13 +69,18 @@ void startWithContent(() => {
       },
       identity: async () => {
         const identity = await readIdentity();
-        if (!identity.expired) {
-          const restrictions = await serverAPI<Restriction[]>('/api/v1/me/sanctions');
-          const active = restrictions.find(
-            (r) =>
-              r.revokedAt === null &&
-              (r.expiresAt === null || Date.parse(r.expiresAt) > Date.now()),
+        if (!identity.expired && identity.role !== 'owner') {
+          const restrictions = await serverAPI<{ active: Restriction[] } | Restriction[]>(
+            '/api/v1/me/sanctions?active=1',
           );
+          // Older community servers ignore the filter and return personal history.
+          const active = Array.isArray(restrictions)
+            ? restrictions.find(
+                (r) =>
+                  r.revokedAt === null &&
+                  (r.expiresAt === null || Date.parse(r.expiresAt) > Date.now()),
+              )
+            : restrictions.active[0];
           if (active)
             throw new Error(
               `${active.reason ? `${active.reason} · ` : 'Access blocked · '}${active.expiresAt === null ? 'permanent' : new Date(active.expiresAt).toLocaleString()}`,
@@ -622,6 +627,7 @@ void startWithContent(() => {
         screen.update({ portal: event.url });
         break;
       case 'identity':
+        screen.update({ guest: event.subject.startsWith('guest:') });
         break;
       case 'open':
         lifecycle.connect((events) => new Connection(event.url, events));
@@ -633,6 +639,7 @@ void startWithContent(() => {
         location.assign(roomsPath(event.notice, roomReference(serverContext().id, access.roomID)));
         break;
       case 'reconnecting':
+        clearInterval(warningTimer);
         screen.update({ warning: 'Room restarted. Reconnecting as spectator…' });
         break;
       case 'replace':

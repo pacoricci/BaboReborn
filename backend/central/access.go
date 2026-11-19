@@ -48,9 +48,8 @@ func (s *Service) accessProof(w http.ResponseWriter, r *http.Request) {
 		identity.Error(w, http.StatusForbidden, "origin_refused")
 		return
 	}
-	current, err := s.session(r)
-	if err != nil {
-		identity.Error(w, http.StatusUnauthorized, "authentication_expired")
+	current, ok := s.requireSession(w, r, "authentication_expired")
+	if !ok {
 		return
 	}
 	var request struct {
@@ -61,6 +60,10 @@ func (s *Service) accessProof(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	server, err := s.readServer(r.Context(), s.DB, request.ServerID, false)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		identity.Error(w, http.StatusServiceUnavailable, "storage_unavailable")
+		return
+	}
 	if err != nil || !server.Online {
 		identity.Error(w, http.StatusConflict, "server_unavailable")
 		return

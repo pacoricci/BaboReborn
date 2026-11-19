@@ -1,6 +1,6 @@
 import { defineConfig } from '@playwright/test';
 
-export const offset = Number(process.env.BABOREBORN_BROWSER_PORT_OFFSET ?? 10000);
+export const offset = Number(process.env.BABOREBORN_BROWSER_PORT_OFFSET || 10000);
 export const portal = `http://127.0.0.1:${18090 + offset}`;
 export const contentOrigin = `http://localhost:${18090 + offset}`;
 export const community = (index) => `http://127.0.0.1:${18080 + offset + index}`;
@@ -50,6 +50,8 @@ export default defineConfig({
   webServer: {
     command: 'sh tests/browser/stack.sh',
     cwd: '../..',
+    // Exercise the CDN boundary using the same decimal port offset as the test client.
+    env: { BABOREBORN_DEV_CONTENT_ORIGIN: contentOrigin },
     url: `${portal}/healthz`,
     reuseExistingServer: false,
     timeout: 60_000,

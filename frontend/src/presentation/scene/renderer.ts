@@ -81,7 +81,7 @@ export class ArenaRenderer {
     this.cameraPosition = { x: view.player.x, y: view.player.y };
     this.camera = new FreeCamera(
       'overhead',
-      new Vector3(this.cameraPosition.x, 7, this.cameraPosition.y),
+      new Vector3(this.cameraPosition.x, CAMERA.height, this.cameraPosition.y),
       this.scene,
     );
     this.camera.upVector = new Vector3(0, 0, 1);
@@ -245,13 +245,14 @@ export class ArenaRenderer {
     if (playing && !view.camera)
       followCamera(this.cameraPosition, displayed, aim, this.arena.width, dt, this.arena.height);
     if (view.camera) {
-      this.cameraPosition.x += (view.camera.target.x - this.cameraPosition.x) * 2.5 * dt;
-      this.cameraPosition.y += (view.camera.target.y - this.cameraPosition.y) * 2.5 * dt;
+      this.cameraPosition.x += (view.camera.target.x - this.cameraPosition.x) * CAMERA.follow * dt;
+      this.cameraPosition.y += (view.camera.target.y - this.cameraPosition.y) * CAMERA.follow * dt;
     }
+    const targetHeight = view.camera?.height ?? CAMERA.height;
     const height =
       displayed.primary === 'sniper' && playing
-        ? (view.camera?.height ?? 7)
-        : this.camera.position.y + ((view.camera?.height ?? 7) - this.camera.position.y) * 2.5 * dt;
+        ? targetHeight
+        : this.camera.position.y + (targetHeight - this.camera.position.y) * CAMERA.follow * dt;
     this.camera.position.set(this.cameraPosition.x, height, this.cameraPosition.y);
     this.camera.setTarget(new Vector3(this.cameraPosition.x, 0, this.cameraPosition.y));
     this.bodies.render(view, dt, rollDt);

@@ -86,3 +86,19 @@ func TestPreparedArenaOwnsDecalsAcrossRoomCopies(t *testing.T) {
 		t.Fatal("room decal slices alias their source")
 	}
 }
+
+func TestSettingRotationAfterCTFRulesInstallsFlagBases(t *testing.T) {
+	w := modeWorld(t, ModeCTF)
+	arena, err := maps.Parse(testcontent.Map("crossing"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := w.ConfigureRotation([]maps.Arena{arena}, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, flag := range w.Flags {
+		if flag.Position != w.teamBase(flag.Team).Base {
+			t.Fatalf("%s flag stayed on the previous map: %+v", flag.Team, flag.Position)
+		}
+	}
+}

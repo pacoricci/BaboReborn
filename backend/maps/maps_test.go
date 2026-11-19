@@ -66,3 +66,22 @@ func TestBundledMapsAndValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestAuthoredMapRejectsFieldsTheBrowserCannotRead(t *testing.T) {
+	const arena = `{"schema":1,"id":"small","name":"Small","author":"Tests","theme":"classic","width":8,"height":8,"walls":[{"x":0,"y":0,"w":1,"h":1}],"spawns":[{"x":4,"y":4}]}`
+	for _, test := range []struct{ name, old, replacement string }{
+		{"uppercase width", `"width"`, `"Width"`},
+		{"null team layout", `"spawns"`, `"teams":null,"spawns"`},
+		{"null wall material", `"w":1`, `"material":null,"w":1`},
+		{"empty wall material", `"w":1`, `"material":"","w":1`},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if _, err := Parse([]byte(strings.Replace(arena, test.old, test.replacement, 1))); err == nil {
+				t.Fatal("invalid map accepted")
+			}
+		})
+	}
+	if _, err := Parse([]byte(arena)); err != nil {
+		t.Fatalf("omitted optional fields: %v", err)
+	}
+}

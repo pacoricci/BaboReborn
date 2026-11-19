@@ -9,17 +9,26 @@ fi
 export PATH
 command -v initdb >/dev/null
 command -v pg_dump >/dev/null
-test_directory=$(mktemp -d "${TMPDIR:-/tmp}/baboreborn-postgres.XXXXXX")
+log_directory=$(mktemp -d "${TMPDIR:-/tmp}/baboreborn-postgres.XXXXXX")
+test_directory="$log_directory/work"
+mkdir "$test_directory"
 cleanup() {
-  pg_ctl -D "$test_directory/pg" -m immediate -w stop >/dev/null 2>&1 || true
+  status=$?
+  if [ -f "$test_directory/pg/postmaster.pid" ]; then
+    pg_ctl -D "$test_directory/pg" -m fast -w stop || exit 1
+  fi
+  if [ "$status" = 0 ]; then rm -rf "$test_directory"; fi
+  printf 'PostgreSQL verification logs: %s\n' "$log_directory"
 }
-trap cleanup EXIT HUP INT TERM
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
 # Unix socket only, in a private directory, avoids public listeners and port races.
-initdb -D "$test_directory/pg" --auth=trust --encoding=UTF8 --no-locale >"$test_directory/init.log"
+initdb -D "$test_directory/pg" --auth=trust --encoding=UTF8 --no-locale >"$log_directory/init.log"
 # On macOS the postmaster exits during startup without a valid LC_ALL.
-LC_ALL=C pg_ctl -D "$test_directory/pg" -l "$test_directory/postgres.log" -o "-h '' -k '$test_directory'" -w start >/dev/null
-createdb -h "$test_directory" baboreborn_identity_test
-export BABOREBORN_TEST_POSTGRES="postgresql:///baboreborn_identity_test?host=$test_directory&sslmode=disable"
+LC_ALL=C BABOREBORN_PG_SOCKET_DIR="$log_directory" pg_ctl -D "$test_directory/pg" -l "$log_directory/postgres.log" -o '-h "" -k "$BABOREBORN_PG_SOCKET_DIR"' -w start >/dev/null
+createdb -h "$log_directory" baboreborn_identity_test
+BABOREBORN_TEST_POSTGRES=$(node -p '"postgresql:///baboreborn_identity_test?host=" + encodeURIComponent(process.argv[1]) + "&sslmode=disable"' "$log_directory")
+export BABOREBORN_TEST_POSTGRES
 go test -race ./backend/central/storage -run TestPostgres -count=1
 go test -race ./backend/central -count=1
 mkdir "$test_directory/bin"
@@ -35,4 +44,3 @@ for instance in a b; do
   "$test_directory/bin/server" -data-dir "$test_directory/server-$instance" -storage restore -backup-file "$test_directory/server-$instance.sqlite"
   "$test_directory/bin/server" -data-dir "$test_directory/server-$instance" -storage initialize
 done
-printf 'PostgreSQL verification logs: %s\n' "$test_directory"

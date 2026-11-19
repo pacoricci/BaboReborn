@@ -20,7 +20,7 @@ func TestPrecompressedAssets(t *testing.T) {
 		t.Fatal(err)
 	}
 	handler := compressedHandler(fstest.MapFS{"model.glb": {Data: original}, "model.glb.gz": {Data: compressed.Bytes()}})
-	for _, encoding := range []string{"gzip", "br, gzip;q=0.8", "*", "gzip;q=0, *;q=1", "br", "gzip;q=invalid", ""} {
+	for _, encoding := range []string{"gzip", "br, gzip;q=0.8", "*", "gzip;q=0, *;q=1", "gzip;Q=0", "br", "gzip;q=invalid", ""} {
 		t.Run(encoding, func(t *testing.T) {
 			req := httptest.NewRequest("GET", "/model.glb", nil)
 			req.Header.Set("Accept-Encoding", encoding)
@@ -48,6 +48,14 @@ func TestPrecompressedAssets(t *testing.T) {
 				t.Fatal(response)
 			}
 		})
+	}
+	req := httptest.NewRequest("HEAD", "/model.glb", nil)
+	req.Header.Add("Accept-Encoding", "br")
+	req.Header.Add("Accept-Encoding", "gzip")
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, req)
+	if response.Header().Get("Content-Encoding") != "gzip" {
+		t.Fatal("ignored gzip on second Accept-Encoding line", response.Header())
 	}
 	for _, method := range []string{"HEAD", "GET"} {
 		req := httptest.NewRequest(method, "/model.glb", nil)

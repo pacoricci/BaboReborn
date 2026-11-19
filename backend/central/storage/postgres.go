@@ -6,34 +6,36 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"net/url"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"time"
 
-	_ "github.com/jackc/pgx/v5/stdlib"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/stdlib"
 
 	"baboreborn/backend/internal/persistence"
 )
 
 type Central struct {
 	DB        *sql.DB
-	conn      *sql.Conn
+	conn      *pgx.Conn
 	lease     *persistence.Lease
 	directory string
-	dsn       string
+	clientEnv []string
 }
 
 // A session advisory lock also excludes central processes using a different local
 // directory against the same database. Keep its connection reserved for the lease.
 func OpenCentral(ctx context.Context, directory, dsn string, initializeSchema bool) (_ *Central, err error) {
-	if _, parseErr := postgresEnvironment(dsn); parseErr != nil {
-		return nil, parseErr
+	options, err := clientOptions(dsn)
+	if err != nil {
+		return nil, err
 	}
-	if dsn == "" {
-		return nil, fmt.Errorf("CENTRAL_DATABASE_URL is required")
+	config, err := pgx.ParseConfig(dsn)
+	if err != nil {
+		return nil, fmt.Errorf("invalid PostgreSQL configuration")
 	}
 	lease, err := persistence.Acquire(directory)
 	if err != nil {
@@ -44,32 +46,52 @@ func OpenCentral(ctx context.Context, directory, dsn string, initializeSchema bo
 			err = errors.Join(err, lease.Close())
 		}
 	}()
-	db, err := sql.Open("pgx", dsn)
-	if err != nil {
-		return nil, fmt.Errorf("invalid PostgreSQL configuration")
+	// The OS may return the server's relative bind path for a Unix socket.
+	// Keep the actual address dialed, including when pgx picks a fallback.
+	dial := config.DialFunc
+	var dialNetwork, dialAddress string
+	leaseConfig := config.Copy()
+	leaseConfig.DialFunc = func(ctx context.Context, network, address string) (net.Conn, error) {
+		dialNetwork, dialAddress = network, address
+		return dial(ctx, network, address)
 	}
-	defer func() {
-		if err != nil {
-			err = errors.Join(err, db.Close())
-		}
-	}()
-	conn, err := db.Conn(ctx)
+	conn, err := pgx.ConnectConfig(ctx, leaseConfig)
 	if err != nil {
 		return nil, fmt.Errorf("cannot connect to PostgreSQL")
 	}
 	defer func() {
 		if err != nil {
-			err = errors.Join(err, conn.Close())
+			err = errors.Join(err, conn.Close(context.Background()))
 		}
 	}()
 	var acquired bool
-	if err = conn.QueryRowContext(ctx, "SELECT pg_try_advisory_lock(728436901)").Scan(&acquired); err != nil {
+	var database, username string
+	if err = conn.QueryRow(ctx, "SELECT pg_try_advisory_lock(728436901), current_database(), session_user").Scan(&acquired, &database, &username); err != nil {
 		return nil, err
 	}
 	if !acquired {
 		return nil, fmt.Errorf("central database is in use; stop the central service first")
 	}
-	c := &Central{DB: db, conn: conn, lease: lease, directory: directory, dsn: dsn}
+	leaseNetwork, leaseAddress := dialNetwork, dialAddress
+	clientEnv, err := maintenanceEnvironment(conn, options, database, username, leaseAddress)
+	if err != nil {
+		return nil, err
+	}
+	// A pooled connection may resolve a different DNS address or failover host.
+	// Only the peer with our advisory lock can serve this central instance.
+	config.DialFunc = func(ctx context.Context, network, address string) (net.Conn, error) {
+		if network != leaseNetwork || address != leaseAddress {
+			return nil, fmt.Errorf("PostgreSQL endpoint differs from the leased database")
+		}
+		return dial(ctx, network, address)
+	}
+	db := stdlib.OpenDB(*config)
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, db.Close())
+		}
+	}()
+	c := &Central{DB: db, conn: conn, lease: lease, directory: directory, clientEnv: clientEnv}
 	if initializeSchema {
 		var source fs.FS
 		source, err = fs.Sub(migrations, "migrations/postgres")
@@ -86,9 +108,7 @@ func OpenCentral(ctx context.Context, directory, dsn string, initializeSchema bo
 	return c, nil
 }
 func (c *Central) Close() error {
-	// Closing the pool after returning this reserved connection terminates the
-	// backend session, releasing its advisory lock even on an interrupted request.
-	return errors.Join(c.conn.Close(), c.DB.Close(), c.lease.Close())
+	return errors.Join(c.DB.Close(), c.conn.Close(context.Background()), c.lease.Close())
 }
 func (c *Central) Backup(ctx context.Context, destination string) (err error) {
 	f, err := os.CreateTemp(filepath.Dir(destination), ".postgres-backup-*")
@@ -101,12 +121,9 @@ func (c *Central) Backup(ctx context.Context, destination string) (err error) {
 			err = errors.Join(err, e)
 		}
 	}()
-	cmd := exec.CommandContext(ctx, "pg_dump", "--format=custom", "--no-owner", "--no-acl")
+	cmd := exec.CommandContext(ctx, "pg_dump", "--no-password", "--format=custom", "--no-owner", "--no-acl")
 	// Pass connection fields through libpq environment variables, never argv or logs.
-	cmd.Env, err = postgresEnvironment(c.dsn)
-	if err != nil {
-		return err
-	}
+	cmd.Env = c.clientEnv
 	cmd.Stdout = f
 	runErr := cmd.Run()
 	err = errors.Join(f.Sync(), f.Close())
@@ -120,57 +137,4 @@ func (c *Central) Backup(ctx context.Context, destination string) (err error) {
 		return err
 	}
 	return persistence.SyncDirectory(filepath.Dir(destination))
-}
-func (c *Central) Restore(ctx context.Context, source string) error {
-	if err := c.Backup(ctx, filepath.Join(c.directory, fmt.Sprintf("before-restore-%d.dump", time.Now().UnixNano()))); err != nil {
-		return err
-	}
-	cmd := exec.CommandContext(ctx, "pg_restore", "--single-transaction", "--exit-on-error", "--clean", "--if-exists", "--no-owner", "--no-acl", "--dbname", "", source)
-	// Empty --dbname selects PGDATABASE without exposing it in the process list.
-	environment, err := postgresEnvironment(c.dsn)
-	if err != nil {
-		return err
-	}
-	cmd.Env = environment
-	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("pg_restore failed; transaction rolled back; service was not started")
-	}
-	return nil
-}
-
-// Restrict configuration to URL syntax so pgx and the backup tools use the same
-// explicit connection settings, including TLS verification and client certificates.
-func postgresEnvironment(dsn string) ([]string, error) {
-	u, err := url.Parse(dsn)
-	if err != nil || (u.Scheme != "postgres" && u.Scheme != "postgresql") {
-		return nil, fmt.Errorf("CENTRAL_DATABASE_URL must be a PostgreSQL URL")
-	}
-	values := map[string]string{"PGHOST": u.Hostname(), "PGPORT": u.Port(), "PGDATABASE": strings.TrimPrefix(u.Path, "/")}
-	if u.User != nil {
-		values["PGUSER"] = u.User.Username()
-		if password, ok := u.User.Password(); ok {
-			values["PGPASSWORD"] = password
-		}
-	}
-	supported := map[string]string{"host": "PGHOST", "port": "PGPORT", "sslmode": "PGSSLMODE", "sslrootcert": "PGSSLROOTCERT", "sslcert": "PGSSLCERT", "sslkey": "PGSSLKEY", "connect_timeout": "PGCONNECT_TIMEOUT"}
-	for key, list := range u.Query() {
-		name, ok := supported[key]
-		if !ok || len(list) != 1 {
-			return nil, fmt.Errorf("unsupported PostgreSQL URL option")
-		}
-		values[name] = list[0]
-	}
-	environment := []string{}
-	for _, entry := range os.Environ() {
-		key, _, _ := strings.Cut(entry, "=")
-		if !strings.HasPrefix(key, "PG") {
-			environment = append(environment, entry)
-		}
-	}
-	for key, value := range values {
-		if value != "" {
-			environment = append(environment, key+"="+value)
-		}
-	}
-	return environment, nil
 }

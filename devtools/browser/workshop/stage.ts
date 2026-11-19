@@ -171,7 +171,7 @@ export class PreviewStage {
       });
     }
   }
-  render(s: PreviewSettings) {
+  render(s: PreviewSettings, background = '#20252dff') {
     this.settings = s;
     if (s.id !== this.current) this.select(s.id);
     const r = this.renderer,
@@ -184,7 +184,7 @@ export class PreviewStage {
     const teamIndicator = s.id.startsWith('team-');
     this.root.setEnabled(isolated || s.id === 'wall');
     this.model?.setEnabled(isolated || s.id === 'wall');
-    r.scene.clearColor = Color4.FromHexString(isolated ? '#20252dff' : '#1c2925ff');
+    r.scene.clearColor = Color4.FromHexString(isolated ? background : '#1c2925ff');
     r.scene.getMeshByName('floor')?.setEnabled(!isolated || s.id === 'terrain');
     r.scene.getMeshByName('terrain-wear')?.setEnabled(!isolated || s.id === 'terrain');
 

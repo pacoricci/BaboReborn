@@ -1,5 +1,6 @@
 import type * as SessionContract from '../frontend/src/contracts/session';
 import type * as ProtocolContract from '../frontend/src/network/protocol';
+import type * as Discovery from '../frontend/src/network/discovery';
 import type * as SnapshotContract from '../frontend/src/contracts/snapshot';
 import { WebSocketMeter } from './websocket-meter';
 import WebSocket from 'ws';
@@ -17,7 +18,6 @@ import { parseArgs, promisify } from 'node:util';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import type { Snapshot } from '../frontend/src/contracts/session';
-import { gameProfile } from '../frontend/src/network/discovery';
 import { parseCatalog } from '../frontend/src/content/validation';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -52,6 +52,9 @@ const frontendSource = join(source, 'frontend/src');
 const { PROTOCOL } = (await import(
   pathToFileURL(join(frontendSource, 'contracts/session.ts')).href
 )) as typeof SessionContract;
+const { gameProfile } = (await import(
+  pathToFileURL(join(frontendSource, 'network/discovery.ts')).href
+)) as typeof Discovery;
 const { parseDelivery } = (await import(
   pathToFileURL(join(frontendSource, 'network/protocol.ts')).href
 )) as typeof ProtocolContract;
@@ -168,19 +171,11 @@ class Observer {
       }
     });
     this.socket.addEventListener('open', () =>
-      this.socket.send(
-        JSON.stringify({
-          type: 'authenticate',
-          version: PROTOCOL,
-          guest: (index + 1).toString(16).padStart(32, 'e'),
-        }),
-      ),
+      this.write({ type: 'authenticate', guest: (index + 1).toString(16).padStart(32, 'e') }),
     );
     this.ping = setInterval(() => {
       if (this.socket.readyState !== WebSocket.OPEN) return;
-      const data = JSON.stringify({ type: 'ping', version: PROTOCOL, nonce: performance.now() });
-      this.bytesOut += Buffer.byteLength(data);
-      this.socket.send(data);
+      this.write({ type: 'ping', nonce: performance.now() });
     }, 250);
     this.socket.addEventListener('close', () => {
       if (!this.ending) this.disconnected = true;
@@ -237,9 +232,8 @@ class Observer {
             this.secondaries.add(player.state.equipment.secondary);
           }
         }
-        const receipt = JSON.stringify({
+        this.write({
           type: 'receipt',
-          version: PROTOCOL,
           receipt: {
             connection: parsed.connection,
             sequence: parsed.sequence,
@@ -247,8 +241,6 @@ class Observer {
             eventThrough: parsed.eventThrough,
           },
         });
-        this.bytesOut += Buffer.byteLength(receipt);
-        this.socket.send(receipt);
         if (values.active && parsed.kind === 'installation') {
           this.send({
             type: 'select',
@@ -273,9 +265,12 @@ class Observer {
     });
   }
   private send(message: object) {
-    this.socket.send(
-      JSON.stringify({ ...message, version: PROTOCOL, generation: this.generation }),
-    );
+    this.write({ ...message, generation: this.generation });
+  }
+  private write(message: object) {
+    const data = JSON.stringify({ ...message, version: PROTOCOL });
+    this.bytesOut += Buffer.byteLength(data);
+    this.socket.send(data);
   }
   private drive() {
     if (this.socket.readyState !== WebSocket.OPEN) return;
@@ -392,7 +387,6 @@ async function metrics(address: URL, room: string): Promise<Metrics> {
   const url = new URL('/metrics', address);
   url.protocol = 'http:';
   url.searchParams.set('room', room);
-  url.searchParams.set('guest', 'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee');
   const response = await fetch(url, { signal: AbortSignal.timeout(5000) });
   assert.ok(response.ok, 'Room metrics request failed');
   const data = (await response.json()) as Metrics;
@@ -528,7 +522,7 @@ const report = {
 async function measure(roomCount: number, repetition: number) {
   const port = await freePort();
   const address = new URL(`ws://127.0.0.1:${port}/ws`);
-  const dataDirectory = mkdtempSync(join(tmpdir(), 'baboreborn-benchmark-data-'));
+  const dataDirectory = mkdtempSync(join(directory, 'data-'));
   const rooms = JSON.parse(
     execFileSync(
       'go',

@@ -102,7 +102,7 @@ test-postgres:
 test-browser: build-dev
 	npm run test:browser -- $(BROWSER_ARGS)
 
-measure-compression: build-embedded
+measure-compression:
 	go test ./backend/server/transport -run '^$$' -bench 'BenchmarkSnapshot(WebSocket|Deflate)' -benchtime=300x -count=3
 
 test-parity:
@@ -115,14 +115,14 @@ security-go:
 precommit:
 	node scripts/hooks/pre-commit.mjs
 
-server: build-embedded
-	go run -ldflags "$(RELEASE_LDFLAGS)" ./backend/cmd/server
+server:
+	go run -ldflags "$(RELEASE_LDFLAGS)" ./backend/cmd/server $(SERVER_ARGS)
 
 central: build-embedded
-	go run -ldflags "$(RELEASE_LDFLAGS)" ./backend/cmd/central
+	go run -ldflags "$(RELEASE_LDFLAGS)" ./backend/cmd/central $(CENTRAL_ARGS)
 
 .PHONY: measure-replication
-measure-replication: build-embedded
+measure-replication:
 	node benchmarks/measure-replication.mjs $(MEASURE_ARGS)
 
 .PHONY: generate-protocol
@@ -132,5 +132,5 @@ generate-protocol:
 # Corpus capture refuses to overwrite an existing baseline.
 PRECISION_DIR ?= $(CURDIR)/output/benchmarks/precision
 .PHONY: capture-snapshot-precision
-capture-snapshot-precision: build-embedded
+capture-snapshot-precision:
 	PRECISION_CORPUS="$(PRECISION_DIR)/corpus" go test ./backend/server/transport -run '^TestSnapshotPrecisionCorpus$$' -count=1 -v

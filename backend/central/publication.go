@@ -50,6 +50,10 @@ func (s *Service) publication(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback() //nolint:errcheck // Commit owns success.
 	d, err := s.readServer(r.Context(), tx, p.ServerID, true)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		identity.Error(w, http.StatusServiceUnavailable, "storage_unavailable")
+		return
+	}
 	if err != nil || d.PublicKey != packet.Key || d.Revision != p.Revision || !d.Online {
 		identity.Error(w, http.StatusConflict, "association_unavailable")
 		return
@@ -58,8 +62,12 @@ func (s *Service) publication(w http.ResponseWriter, r *http.Request) {
 	err = tx.QueryRowContext(r.Context(), `UPDATE registry_nonces SET consumed_at=$3
 		WHERE nonce=$1 AND public_key=$2 AND expires_at>$3 AND consumed_at IS NULL
 		AND purpose='publication' AND server_id=$4 RETURNING expires_at`, p.Nonce, packet.Key, s.now(), p.ServerID).Scan(&expires)
-	if err != nil {
+	if errors.Is(err, sql.ErrNoRows) {
 		identity.Error(w, http.StatusUnauthorized, "invalid_nonce")
+		return
+	}
+	if err != nil {
+		identity.Error(w, http.StatusServiceUnavailable, "storage_unavailable")
 		return
 	}
 	for _, room := range p.Rooms {
@@ -174,27 +182,36 @@ func (s *Service) managementServers(ctx context.Context, account string) ([]mana
 	}
 	result := []managedServer{}
 	for _, d := range ds {
-		p, ok := s.snapshot(d)
-		role := ""
-		if d.Owner == account {
-			role = "owner"
-		} else if ok {
-			for _, a := range p.Publication.Staff {
-				if a.Account == account {
-					role = a.Role
-					break
-				}
-			}
+		if server, visible := s.managementView(d, account); visible {
+			result = append(result, server)
 		}
-		if role == "" && d.TransferTo != account {
-			continue
-		}
-		verified := role == "owner" || ok && s.fresh(p, d)
-		if role != "owner" && d.TransferTo != account {
-			// Delegated readers receive connection data, never ownership operations or candidates.
-			d = registry.Descriptor{ID: d.ID, Name: d.Name, Region: d.Region, Origin: d.Origin, PublicKey: d.PublicKey, Online: d.Online, Compatible: d.Compatible, Status: d.Status}
-		}
-		result = append(result, managedServer{Release: s.serverRelease(d), Descriptor: d, Role: role, AssignmentVerified: verified})
 	}
 	return result, nil
+}
+
+func (s *Service) managementView(d registry.Descriptor, account string) (managedServer, bool) {
+	if d.Status == "removed" {
+		return managedServer{}, false
+	}
+	p, ok := s.snapshot(d)
+	role := ""
+	if d.Owner == account {
+		role = "owner"
+	} else if ok {
+		for _, a := range p.Publication.Staff {
+			if a.Account == account {
+				role = a.Role
+				break
+			}
+		}
+	}
+	if role == "" && d.TransferTo != account {
+		return managedServer{}, false
+	}
+	verified := role == "owner" || ok && s.fresh(p, d)
+	if role != "owner" && d.TransferTo != account {
+		// Delegated readers receive connection data, never ownership operations or candidates.
+		d = registry.Descriptor{ID: d.ID, Name: d.Name, Region: d.Region, Origin: d.Origin, PublicKey: d.PublicKey, Online: d.Online, Compatible: d.Compatible, Status: d.Status}
+	}
+	return managedServer{Release: s.serverRelease(d), Descriptor: d, Role: role, AssignmentVerified: verified}, true
 }

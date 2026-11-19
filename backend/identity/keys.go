@@ -10,28 +10,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-
-	jose "github.com/go-jose/go-jose/v4"
 )
 
 // GenerateKey publishes the new public key alongside all previous keys. Operators
 // keep signing with the old key until servers have fetched the expanded key set.
-func GenerateKey(privatePath, publicPath, kid string) error {
+func GenerateKey(privatePath, publicPath, kid string) (err error) {
 	if kid == "" {
 		return fmt.Errorf("key ID required")
-	}
-	keys := jose.JSONWebKeySet{}
-	if _, err := os.Stat(publicPath); err == nil {
-		var err error
-		keys, err = LoadKeys(publicPath)
-		if err != nil {
-			return err
-		}
-	} else if !os.IsNotExist(err) {
-		return err
-	}
-	if len(keys.Key(kid)) != 0 {
-		return fmt.Errorf("key ID already exists")
 	}
 	key, err := rsa.GenerateKey(rand.Reader, 3072)
 	if err != nil {
@@ -49,9 +34,22 @@ func GenerateKey(privatePath, publicPath, kid string) error {
 	if err != nil {
 		return err
 	}
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, os.Remove(privatePath))
+		}
+	}()
 	_, writeErr := f.Write(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: private}))
 	if err = errors.Join(writeErr, f.Sync(), f.Close()); err != nil {
 		return err
+	}
+	// Reading after exclusive creation also rejects aliased private/public paths.
+	keys, err := LoadKeys(publicPath)
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	if len(keys.Key(kid)) != 0 {
+		return fmt.Errorf("key ID already exists")
 	}
 	keys.Keys = append(keys.Keys, signer.Public)
 	data, err := json.Marshal(keys)

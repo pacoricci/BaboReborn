@@ -5,15 +5,13 @@ if (document.body.dataset.sessionEnded === 'true') {
   channel.postMessage('signed-out');
   channel.close();
 }
-document.getElementById('copy-account-id')?.addEventListener('click', () => {
+document.getElementById('copy-account-id')?.addEventListener('click', async () => {
   const value = document.getElementById('account-id')?.textContent ?? '';
   const status = document.getElementById('copy-account-status');
-  void navigator.clipboard.writeText(value).then(
-    () => {
-      if (status) status.textContent = 'Account ID copied.';
-    },
-    () => {
-      if (status) status.textContent = 'Select and copy the ID above.';
-    },
-  );
+  try {
+    await navigator.clipboard.writeText(value);
+    if (status) status.textContent = 'Account ID copied.';
+  } catch {
+    if (status) status.textContent = 'Select and copy the ID above.';
+  }
 });

@@ -4,17 +4,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"mime"
 	"net"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 )
-
-func Origin(value string, loopback bool) error {
-	_, err := CanonicalOrigin(value, loopback)
-	return err
-}
 
 // Browser origins fold DNS case and default ports; registry uniqueness uses that form.
 func CanonicalOrigin(value string, loopback bool) (string, error) {
@@ -68,7 +64,8 @@ func Error(w http.ResponseWriter, status int, code string) {
 	JSON(w, status, map[string]string{"error": code})
 }
 func Decode(w http.ResponseWriter, r *http.Request, out any) error {
-	if !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
+	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || mediaType != "application/json" {
 		return fmt.Errorf("JSON required")
 	}
 	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192))
@@ -86,4 +83,16 @@ func SameOrigin(r *http.Request, origin string) bool {
 }
 func Cookie(w http.ResponseWriter, name, value string, secure bool, maxAge int) {
 	http.SetCookie(w, &http.Cookie{Name: name, Value: value, Path: "/", HttpOnly: true, Secure: secure, SameSite: http.SameSiteLaxMode, MaxAge: maxAge})
+}
+
+// ValidateListener confines cleartext HTTP to explicit loopback development.
+func ValidateListener(addr string, development, tls bool) error {
+	if tls {
+		return nil
+	}
+	host, _, err := net.SplitHostPort(addr)
+	if development && err == nil && (strings.EqualFold(host, "localhost") || net.ParseIP(host).IsLoopback()) {
+		return nil
+	}
+	return fmt.Errorf("TLS is required outside loopback development")
 }

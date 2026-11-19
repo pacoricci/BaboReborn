@@ -40,8 +40,12 @@ func (s *Service) callback(w http.ResponseWriter, r *http.Request) {
 	var verifier, nonce, returnPath string
 	// Consume the browser-bound state before contacting Google; errors cannot replay it.
 	err = s.DB.QueryRowContext(r.Context(), "DELETE FROM oidc_flows WHERE state_hash=$1 AND browser_hash=$2 AND expires_at>$3 RETURNING verifier,nonce,return_path", identity.Hash(r.URL.Query().Get("state")), identity.Hash(browser.Value), s.now()).Scan(&verifier, &nonce, &returnPath)
-	if err != nil {
+	if errors.Is(err, sql.ErrNoRows) {
 		identity.Error(w, http.StatusBadRequest, "invalid_state")
+		return
+	}
+	if err != nil {
+		identity.Error(w, http.StatusServiceUnavailable, "storage_unavailable")
 		return
 	}
 	identity.Cookie(w, "central_flow", "", !s.Development, -1)

@@ -34,23 +34,16 @@ export class VisualKit {
       themeByID(this.content, this.theme).floor,
     ));
   }
-  get earth(): StandardMaterial {
+  get earth(): StandardMaterial | undefined {
     if (!this.earthMaterial) {
       const theme = themeByID(this.content, this.theme);
-      this.earthMaterial = theme.outdoorWear
-        ? this.surface('earth', theme.earth!)
-        : new StandardMaterial('unused-earth', this.scene);
+      if (!theme.outdoorWear) return undefined;
+      this.earthMaterial = this.surface('earth', theme.earth!);
       this.earthMaterial.diffuseColor = Color3.FromHexString('#c7b796');
       this.earthMaterial.specularColor = Color3.Black();
       this.earthMaterial.alpha = 0.99;
     }
     return this.earthMaterial;
-  }
-  get masonry(): StandardMaterial {
-    return this.wallMaterials.subMaterials[0] as StandardMaterial;
-  }
-  get coping(): StandardMaterial {
-    return this.wallMaterials.subMaterials[1] as StandardMaterial;
   }
   get wallMaterials(): MultiMaterial {
     const theme = themeByID(this.content, this.theme);
@@ -260,12 +253,11 @@ export class VisualKit {
     const definition = scenario.materials[materialID];
     if (!definition) throw new Error(`Unknown wall material: ${materialID}`);
     const materials = this.materialsFor(materialID);
-    const selected = materials;
     this.models.create('wall', root, {
       material: materials.subMaterials[0]!,
       configureMesh: (mesh) => {
         if (mesh instanceof Mesh) {
-          wallSurface(mesh, wall, selected, definition.tile);
+          wallSurface(mesh, wall, materials, definition.tile);
           mesh.receiveShadows = true;
           this.castShadow(mesh);
           mesh.freezeWorldMatrix();

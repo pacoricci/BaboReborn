@@ -13,7 +13,7 @@ export interface TerrainArt {
 export function terrain(
   scene: Scene,
   size: number,
-  materials: { terrain: StandardMaterial; earth: StandardMaterial; theme: Theme },
+  materials: { terrain: StandardMaterial; earth: StandardMaterial | undefined; theme: Theme },
   art?: TerrainArt,
   height = size,
   walls: readonly Wall[] = [],
@@ -21,7 +21,12 @@ export function terrain(
   const scenario = materials.theme;
   const floor = MeshBuilder.CreateGround(
     'floor',
-    { width: size, height, subdivisions: Math.min(144, Math.ceil(Math.max(size, height) * 4)) },
+    {
+      width: size,
+      height,
+      // Only outdoor wear varies per vertex. A tiled indoor floor is a single quad.
+      subdivisions: scenario.outdoorWear ? Math.min(144, Math.ceil(Math.max(size, height) * 4)) : 1,
+    },
     scene,
   );
   floor.position.set(size / 2, 0, height / 2);
@@ -34,7 +39,7 @@ export function terrain(
     Array.from(uv, (v, i) => (v * (i % 2 === 0 ? size : height)) / scenario.floorTile),
   );
   // Constructed floors use their authored albedo without outdoor dirt masks.
-  if (!scenario.outdoorWear) {
+  if (!scenario.outdoorWear || !materials.earth) {
     floor.freezeWorldMatrix();
     return;
   }

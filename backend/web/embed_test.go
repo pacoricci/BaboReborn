@@ -19,6 +19,7 @@ func TestReleaseHandlerServesOnlyProductSurfaces(t *testing.T) {
 	}
 
 	for _, path := range []string{
+		"/.vite/manifest.json",
 		"/practice.html",
 		"/online.html",
 		"/frontend/src/apps/practice/main.ts",

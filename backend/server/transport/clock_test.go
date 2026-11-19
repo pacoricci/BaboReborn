@@ -159,9 +159,9 @@ func TestOwnerStopsWhenWakeSourceCloses(t *testing.T) {
 func TestHumansResetWhenRoomOwnerStops(t *testing.T) {
 	r := startControlledOwner(t, match.MustNew(testcontent.Map("yard")))
 	p := &peer{connection: "controlled", cancel: func() {}}
-	done := make(chan bool, 1)
+	done := make(chan error, 1)
 	r.server.register <- registration{peer: p, done: done}
-	if !<-done || r.server.Humans() != 1 {
+	if err := <-done; err != nil || r.server.Humans() != 1 {
 		t.Fatal("connected human was not counted")
 	}
 	r.cancel()
@@ -176,9 +176,9 @@ func TestCatchUpPreservesInputReleaseAndTimeout(t *testing.T) {
 		t.Run(map[bool]string{false: "timeout", true: "release"}[release], func(t *testing.T) {
 			r := startControlledOwner(t, match.MustNew(testcontent.Map("yard")))
 			p := &peer{connection: "controlled", cancel: func() {}}
-			done := make(chan bool, 1)
+			done := make(chan error, 1)
 			r.server.register <- registration{peer: p, done: done}
-			if !<-done {
+			if err := <-done; err != nil {
 				t.Fatal("registration rejected")
 			}
 			take := func() *replication.Packet {
