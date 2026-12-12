@@ -76,3 +76,48 @@ func TestReacquisitionRestartsReaction(t *testing.T) {
 		t.Fatal("reacquisition bypassed reaction", input)
 	}
 }
+
+func TestVisibleCarrierTakesPriorityWithoutSkippingReactionOrPickup(t *testing.T) {
+	tuning := Standard()
+	tuning.AimError = 0
+	b := NewSimple(tuning, 1)
+	o := Observation{
+		HP: 100, Self: core.NewPlayer(core.Vec2{X: 6, Y: 6}, 0),
+		Objective: &Objective{Position: core.Vec2{X: 4, Y: 6}},
+		Opponents: []Opponent{{ID: 1, Position: core.Vec2{X: 8, Y: 6}}},
+	}
+	o.Self.Equipment.Grenades, o.Self.Equipment.Molotovs = 0, 0
+	b.Decide(o, openNavigation{})
+	carrier := Opponent{ID: 2, Position: core.Vec2{X: 6, Y: 12}, CarriesFlag: true}
+	o.Opponents = append(o.Opponents, carrier)
+	o.Time = 1
+	in := b.Decide(o, openNavigation{})
+	if in.Fire || in.Aim != carrier.Position || in.X != -1 || in.Y != 0 {
+		t.Fatal("bot must turn to the carrier and keep moving toward the flag", in)
+	}
+	o.Time += tuning.ReactionSeconds
+	if in = b.Decide(o, openNavigation{}); !in.Fire || in.Aim != carrier.Position {
+		t.Fatal("did not engage visible carrier after reaction delay", in)
+	}
+	o.Opponents = nil
+	o.Time += .1
+	if in = b.Decide(o, openNavigation{}); in.Fire || in.X != -1 {
+		t.Fatal("fired at lost carrier or abandoned pickup", in)
+	}
+}
+
+func TestCoverAllowsLocalMovementWithoutChasingAwayFromPost(t *testing.T) {
+	b := NewSimple(Standard(), 1)
+	o := Observation{
+		HP: 100, Self: core.NewPlayer(core.Vec2{X: 6, Y: 6}, 0),
+		Objective: &Objective{Position: core.Vec2{X: 6, Y: 6}, Radius: 2},
+		Opponents: []Opponent{{ID: 1, Position: core.Vec2{X: 8, Y: 6}}},
+	}
+	if in := b.Decide(o, openNavigation{}); in.X >= 0 {
+		t.Fatal("support bot stood still at its post", in)
+	}
+	o.Self.X = 3
+	if in := b.Decide(o, openNavigation{}); in.X <= 0 {
+		t.Fatal("support bot left its assigned area", in)
+	}
+}

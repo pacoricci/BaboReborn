@@ -40,6 +40,11 @@ reach your base with your own flag home to capture. Touch your dropped flag to
 return it. Death drops a carried flag; carrying preserves movement and weapons.
 See [mode rules](../backend/server/match/modes.go).
 
+In CTF, bots split up to attack, cover the base, recover a stolen flag and
+escort the carrier, including a human teammate. They use public flag positions
+to plan routes. They prioritize a visible flag carrier in combat and still need
+line of sight to engage. See [bot coordination](../backend/server/match/bot_objective.go).
+
 Rooms configure mode, score/time limits, respawn delay, forced respawn, capacity,
 bots, and map rotation. A zero score/time limit disables it.
 

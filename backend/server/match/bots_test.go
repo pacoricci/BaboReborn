@@ -210,7 +210,7 @@ func TestBotSightBoundary(t *testing.T) {
 	}
 }
 
-func TestCTFFlagRecoveryAlternatesWithinEachTeam(t *testing.T) {
+func TestCTFRecoveryGoesToNearbyLivingTeammate(t *testing.T) {
 	w := modeWorld(t, ModeCTF)
 	for range 4 {
 		w.Spawn(addTestBot(t, w, &recordingBrain{}))
@@ -218,20 +218,19 @@ func TestCTFFlagRecoveryAlternatesWithinEachTeam(t *testing.T) {
 	for i := range w.Flags {
 		w.Flags[i].State = "dropped"
 	}
-	for _, flag := range w.Flags {
-		recovering, attacking := 0, 0
-		for _, p := range w.Players {
-			if p.Team != flag.Team {
-				continue
-			}
-			if *w.botObjective(p) == flag.Position {
-				recovering++
-			} else {
-				attacking++
-			}
+	for i, own := range w.Flags {
+		enemy := w.Flags[1-i]
+		far, near := w.Players[i], w.Players[i+2]
+		far.State = core.NewPlayer(enemy.Position, 0)
+		near.State = core.NewPlayer(own.Position, 0)
+		w.planCTF(own.Team)
+		if near.bot.objective != (bots.Objective{Position: own.Position}) || far.bot.objective != (bots.Objective{Position: enemy.Position}) {
+			t.Fatalf("%s: wrong pickups %+v %+v", own.Team, near.bot.objective, far.bot.objective)
 		}
-		if recovering != 1 || attacking != 1 {
-			t.Errorf("%s: %d recovering, %d attacking", flag.Team, recovering, attacking)
+		near.Status = "dead"
+		w.planCTF(own.Team)
+		if far.bot.objective.Position != own.Position {
+			t.Fatalf("%s: dead bot retained recovery duty", own.Team)
 		}
 	}
 }
