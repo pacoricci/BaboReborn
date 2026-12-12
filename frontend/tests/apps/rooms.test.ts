@@ -38,6 +38,15 @@ void test('room replies reject unsafe identities, invalid capacity and unconfirm
     { ...directory, schema: 2 },
     { ...directory, rooms: [{ id: '../ws', info }] },
     { ...directory, rooms: [{ id: '', info }] },
+    { ...directory, rooms: [{ id, info, stopped: 'no' }] },
+    {
+      ...directory,
+      maxRooms: 1,
+      rooms: [
+        { id, info },
+        { id: 'b'.repeat(32), info },
+      ],
+    },
     {
       ...directory,
       rooms: [
@@ -48,6 +57,7 @@ void test('room replies reject unsafe identities, invalid capacity and unconfirm
     { ...directory, createdRoomId: 'c'.repeat(32) },
     { ...directory, rooms: [{ id, info: { ...info, capacity: 17 } }] },
     { ...directory, maps: [{ id: '../map', name: 'bad' }] },
+    { ...directory, maps: [...directory.maps, ...directory.maps] },
     { ...directory, maxRooms: 33 },
   ]) {
     assert.throws(() => parseManagedRooms(value));

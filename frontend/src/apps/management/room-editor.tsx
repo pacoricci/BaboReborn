@@ -32,7 +32,7 @@ export function EditRoom(props: { app: StaffApplication; editor: RoomEditor }) {
       }),
   });
   const rulesChanged = () => roomRulesChanged(props.editor.config, config());
-  const restart = () => !!props.editor.id && rulesChanged();
+  const restart = () => !!props.editor.id && (props.editor.stopped || rulesChanged());
   const changed = () => rulesChanged() || config().name !== props.editor.config.name;
   const patch = (value: Partial<RoomConfig>) => {
     setConfig((current) => ({ ...current, ...value }));
@@ -134,29 +134,32 @@ export function EditRoom(props: { app: StaffApplication; editor: RoomEditor }) {
               fallback={
                 <>
                   <p class="notice">
-                    This restarts “{props.editor.config.name}” after a 10-second warning. Connected
-                    players return as spectators.
+                    {props.editor.stopped
+                      ? `Restart “${props.editor.config.name}” in 10 seconds?`
+                      : `This restarts “${props.editor.config.name}” after a 10-second warning. Connected players return as spectators.`}
                   </p>
-                  <table class="management-table">
-                    <thead>
-                      <tr>
-                        <th>Setting</th>
-                        <th>Current</th>
-                        <th>New</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      <For each={changes()}>
-                        {(change) => (
-                          <tr>
-                            <th>{change[0]}</th>
-                            <td>{change[1]}</td>
-                            <td>{change[2]}</td>
-                          </tr>
-                        )}
-                      </For>
-                    </tbody>
-                  </table>
+                  <Show when={changes().length}>
+                    <table class="management-table">
+                      <thead>
+                        <tr>
+                          <th>Setting</th>
+                          <th>Current</th>
+                          <th>New</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <For each={changes()}>
+                          {(change) => (
+                            <tr>
+                              <th>{change[0]}</th>
+                              <td>{change[1]}</td>
+                              <td>{change[2]}</td>
+                            </tr>
+                          )}
+                        </For>
+                      </tbody>
+                    </table>
+                  </Show>
                 </>
               }
             >
@@ -307,7 +310,11 @@ export function EditRoom(props: { app: StaffApplication; editor: RoomEditor }) {
                 <button
                   class="primary"
                   type="submit"
-                  disabled={state.busy || state.accessBlocked || (!!props.editor.id && !changed())}
+                  disabled={
+                    state.busy ||
+                    state.accessBlocked ||
+                    (!!props.editor.id && !props.editor.stopped && !changed())
+                  }
                 >
                   {state.busy
                     ? 'Saving…'

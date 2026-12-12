@@ -111,26 +111,28 @@ export function mountEditor(host: HTMLElement, app: EditorApplication, returnPat
           <main>
             <aside class="tools">
               <h1>Build an arena</h1>
-              <label>
-                Maps
-                <select
-                  id="catalog"
-                  value=""
-                  onChange={(event) => {
-                    app.openCatalog(event.currentTarget.value);
-                    event.currentTarget.value = '';
-                  }}
-                >
-                  <option value="">Choose a map…</option>
-                  <For each={app.maps}>
-                    {(map) => (
-                      <option value={map.id}>
-                        {map.name} · {map.width} × {map.height}
-                      </option>
-                    )}
-                  </For>
-                </select>
-              </label>
+              <Show when={app.maps.length}>
+                <label>
+                  Maps
+                  <select
+                    id="catalog"
+                    value=""
+                    onChange={(event) => {
+                      app.openCatalog(event.currentTarget.value);
+                      event.currentTarget.value = '';
+                    }}
+                  >
+                    <option value="">Choose a map…</option>
+                    <For each={app.maps}>
+                      {(map) => (
+                        <option value={map.id}>
+                          {map.name} · {map.width} × {map.height}
+                        </option>
+                      )}
+                    </For>
+                  </select>
+                </label>
+              </Show>
               <label>
                 Theme
                 <select
@@ -480,10 +482,12 @@ export function mountEditor(host: HTMLElement, app: EditorApplication, returnPat
                   {state().tool === 'wall' ? ` · height ${state().wallHeight}` : ''}
                 </span>
                 <span id="summary">
-                  {state().map.width} × {state().map.height} · {state().map.spawns.length} spawns
+                  {state().map.width} × {state().map.height} · {state().map.spawns.length}{' '}
+                  {state().map.spawns.length === 1 ? 'spawn' : 'spawns'}
                   <Show when={state().map.decals?.length}>
                     {' '}
-                    · {state().map.decals?.length} decals
+                    · {state().map.decals?.length}{' '}
+                    {state().map.decals?.length === 1 ? 'decal' : 'decals'}
                   </Show>
                 </span>
               </div>

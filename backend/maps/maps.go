@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -37,6 +38,20 @@ type Arena struct {
 	Height float64     `json:"height"`
 	Walls  []Wall      `json:"walls"`
 	Spawns []core.Vec2 `json:"spawns"`
+}
+
+// Clone gives each rotation slot its own editable geometry and spawns.
+func (a Arena) Clone() Arena {
+	a.Walls = slices.Clone(a.Walls)
+	a.Decals = slices.Clone(a.Decals)
+	a.Spawns = slices.Clone(a.Spawns)
+	if a.Teams != nil {
+		teams := *a.Teams
+		teams.Blue.Spawns = slices.Clone(teams.Blue.Spawns)
+		teams.Red.Spawns = slices.Clone(teams.Red.Spawns)
+		a.Teams = &teams
+	}
+	return a
 }
 
 func Parse(data []byte) (Arena, error) {

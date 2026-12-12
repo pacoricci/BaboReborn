@@ -5,6 +5,7 @@ import "time"
 // State delivery timing. The room owner supplies the base cadence via Pace;
 // authority tick and capture frequencies live in match/timing.go.
 const (
+	DefaultCueAge     = 250 * time.Millisecond
 	standingsInterval = 250 * time.Millisecond
 	statePacingSlack  = time.Millisecond
 )

@@ -210,6 +210,32 @@ func TestBotSightBoundary(t *testing.T) {
 	}
 }
 
+func TestCTFFlagRecoveryAlternatesWithinEachTeam(t *testing.T) {
+	w := modeWorld(t, ModeCTF)
+	for range 4 {
+		w.Spawn(addTestBot(t, w, &recordingBrain{}))
+	}
+	for i := range w.Flags {
+		w.Flags[i].State = "dropped"
+	}
+	for _, flag := range w.Flags {
+		recovering, attacking := 0, 0
+		for _, p := range w.Players {
+			if p.Team != flag.Team {
+				continue
+			}
+			if *w.botObjective(p) == flag.Position {
+				recovering++
+			} else {
+				attacking++
+			}
+		}
+		if recovering != 1 || attacking != 1 {
+			t.Errorf("%s: %d recovering, %d attacking", flag.Team, recovering, attacking)
+		}
+	}
+}
+
 func TestCTFTeammateBotContactsWhileApproaching(t *testing.T) {
 	w := modeWorld(t, ModeCTF)
 	human := w.Add()

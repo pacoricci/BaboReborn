@@ -7,6 +7,11 @@ let feedKey = '';
 let feedSession: OnlineSession | null = null;
 const el = (id: string) => document.getElementById(id)!;
 
+// Most frames leave these labels unchanged. Preserve their text nodes.
+function setText(element: HTMLElement, value: string) {
+  if (element.textContent !== value) element.textContent = value;
+}
+
 export function updateHud(session: OnlineSession, now: number, hitUntil: number): number {
   const { prediction, latest } = session;
   const feed = el('activity-feed');
@@ -50,7 +55,7 @@ export function updateHud(session: OnlineSession, now: number, hitUntil: number)
     }
     const label = el('kill-notice-label');
     const victim = el('kill-notice-victim');
-    if (label.textContent !== notice.label) label.textContent = notice.label;
+    setText(label, notice.label);
     paintNickname(victim, notice.victim, notice.victimColors);
     notification.style.opacity = String(notice.opacity);
   } else {
@@ -73,7 +78,7 @@ export function updateHud(session: OnlineSession, now: number, hitUntil: number)
   el('player-vitals').hidden = !showVitals;
   if (showVitals) {
     const hp = Math.max(0, Math.min(PLAYER.maxHealth, own.hp));
-    el('health').textContent = `${Math.ceil(hp)} HP`;
+    setText(el('health'), `${Math.ceil(hp)} HP`);
     el('health-meter').setAttribute('aria-valuenow', String(hp));
     el('health-meter').setAttribute('aria-valuemax', String(PLAYER.maxHealth));
     el('health-fill').style.transform = `scaleY(${hp / PLAYER.maxHealth})`;
@@ -91,7 +96,7 @@ export function updateHud(session: OnlineSession, now: number, hitUntil: number)
       ['molotov', equipment.molotovs],
     ] as const) {
       const counter = el(`ammo-${kind}-count`);
-      counter.textContent = String(count);
+      setText(counter, String(count));
       counter.parentElement!.toggleAttribute('data-empty', count === 0);
     }
   }
@@ -99,9 +104,12 @@ export function updateHud(session: OnlineSession, now: number, hitUntil: number)
   flags.hidden = match?.rules.mode !== 'ctf';
   if (match?.rules.mode === 'ctf') {
     for (const team of ['red', 'blue'] as const) {
-      el(`${team}-score`).textContent = match.rules.scoreLimit
-        ? `${match.scores[team]}/${match.rules.scoreLimit}`
-        : String(match.scores[team]);
+      setText(
+        el(`${team}-score`),
+        match.rules.scoreLimit
+          ? `${match.scores[team]}/${match.rules.scoreLimit}`
+          : String(match.scores[team]),
+      );
     }
   }
   if (match && latest) {
@@ -111,25 +119,28 @@ export function updateHud(session: OnlineSession, now: number, hitUntil: number)
         : Math.max(0, match.rules.timeLimitTicks - (latest.tick - match.startedTick))) /
         session.welcome.tickHz,
     );
-    el('match-clock').textContent =
+    setText(
+      el('match-clock'),
       match.phase === 'intermission'
         ? `Next match in ${seconds}s`
         : match.rules.timeLimitTicks
           ? `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
-          : 'No time limit';
+          : 'No time limit',
+    );
   } else {
-    el('match-clock').textContent = '';
+    setText(el('match-clock'), '');
   }
 
-  const nearest = latest?.items
-    .filter(
-      (i) =>
-        i.kind === 'weapon' &&
-        Math.hypot(i.position.x - prediction.player!.x, i.position.y - prediction.player!.y) <=
-          PICKUPS.radius,
+  // Overlapping pickups use the lowest ID, even without a HUD hint.
+  if (!player || !latest) return 0;
+  let pickup = 0;
+  for (const item of latest.items) {
+    if (
+      item.kind === 'weapon' &&
+      (!pickup || item.id < pickup) &&
+      Math.hypot(item.position.x - player.x, item.position.y - player.y) <= PICKUPS.radius
     )
-    .sort((a, b) => a.id - b.id)[0];
-
-  // Pickup selection remains active without a HUD hint.
-  return nearest?.id ?? 0;
+      pickup = item.id;
+  }
+  return pickup;
 }

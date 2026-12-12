@@ -9,7 +9,7 @@ export function parseManagedRooms(raw: unknown): ManagedRoomDirectory {
   if (
     d.schema !== 1 ||
     !Array.isArray(d.rooms) ||
-    d.rooms.length > 32 ||
+    d.rooms.length > d.maxRooms ||
     !Array.isArray(d.maps) ||
     d.maps.length < 1 ||
     d.maps.length > 256 ||
@@ -20,7 +20,8 @@ export function parseManagedRooms(raw: unknown): ManagedRoomDirectory {
   )
     throw new Error('Invalid room list.');
   for (const room of d.rooms) {
-    if (!room || !id(room.id)) throw new Error('Invalid room address.');
+    if (!room || !id(room.id) || (room.stopped !== undefined && typeof room.stopped !== 'boolean'))
+      throw new Error('Invalid room address.');
     parseServerInfo(room.info);
   }
   if (
@@ -40,5 +41,7 @@ export function parseManagedRooms(raw: unknown): ManagedRoomDirectory {
     )
       throw new Error('Invalid map catalog.');
   }
+  if (new Set(d.maps.map((map) => map.id)).size !== d.maps.length)
+    throw new Error('Duplicate map ID.');
   return d;
 }

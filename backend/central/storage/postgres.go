@@ -118,6 +118,22 @@ func (c *Central) Close() error {
 	_, unlockErr := c.conn.Exec(ctx, "SELECT pg_advisory_unlock($1)", centralLeaseKey)
 	return errors.Join(dbErr, unlockErr, c.conn.Close(ctx), c.lease.Close())
 }
+
+// WaitForLeaseLoss watches the reserved session, never a reconnecting pool
+// connection. No notifications are subscribed, so this is an idle socket read.
+// The serving process must join this call before closing storage.
+func (c *Central) WaitForLeaseLoss(ctx context.Context) error {
+	for ctx.Err() == nil {
+		if _, err := c.conn.WaitForNotification(ctx); err != nil {
+			if ctx.Err() != nil {
+				break
+			}
+			return errors.New("central lost its PostgreSQL database lease")
+		}
+	}
+	return nil
+}
+
 func (c *Central) Backup(ctx context.Context, destination string) (err error) {
 	f, err := os.CreateTemp(filepath.Dir(destination), ".postgres-backup-*")
 	if err != nil {

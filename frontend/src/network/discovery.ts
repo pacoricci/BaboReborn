@@ -75,60 +75,26 @@ export function parseServerInfo(raw: unknown): ServerInfo {
   return s;
 }
 
-export function availability(info: ServerInfo, expectedProfile: string): string | null {
+// A room snapshot cannot determine whether this account is replacing its own
+// slot. Only the server can decide capacity after authentication.
+export function compatibilityProblem(
+  info: Pick<ServerInfo, 'protocol' | 'profile'>,
+  expectedProfile: string,
+): string | null {
   if (info.protocol !== PROTOCOL)
     return 'This room uses a different game version. Reload the game and try again.';
   if (info.profile !== expectedProfile) return 'This room uses incompatible gameplay settings.';
-  if (info.occupied >= info.capacity) return 'Room full. Retry when a slot is available.';
   return null;
 }
 
-function probeServer(address: URL): Promise<ServerInfo> {
-  return new Promise((resolve, reject) => {
-    const url = new URL(address);
-    url.searchParams.delete('v');
-    url.searchParams.delete('profile');
-    url.searchParams.set('info', '1');
-    const socket = new WebSocket(url);
-    let settled = false;
-    const finish = (error?: Error, info?: ServerInfo) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      socket.close();
-      if (error) reject(error);
-      else resolve(info!);
-    };
-    const timer = setTimeout(
-      () => finish(new Error('Server unreachable. Check the address or try again.')),
-      4000,
-    );
-    socket.addEventListener('message', (event) => {
-      try {
-        if (typeof event.data !== 'string' || event.data.length > 8192)
-          throw new Error('Invalid server information.');
-        finish(undefined, parseServerInfo(JSON.parse(event.data)));
-      } catch (error) {
-        finish(error instanceof Error ? error : new Error('Invalid server information.'));
-      }
-    });
-    socket.addEventListener('error', () =>
-      finish(new Error('Server unreachable. Check the address or try again.')),
-    );
-    socket.addEventListener('close', () =>
-      finish(new Error('This server is unavailable or needs an update.')),
-    );
-  });
-}
-
-export async function prepareConnection(address: URL): Promise<{ url: URL; info: ServerInfo }> {
-  const [info, expected] = await Promise.all([probeServer(address), gameProfile()]);
-  const problem = availability(info, expected);
+export async function prepareConnection(address: URL, info: ServerInfo): Promise<URL> {
+  const expected = await gameProfile();
+  const problem = compatibilityProblem(info, expected);
   if (problem) throw new Error(problem);
   const url = new URL(address);
   url.searchParams.delete('info');
   url.searchParams.set('v', String(PROTOCOL));
   url.searchParams.set('profile', expected);
   url.searchParams.set('content', currentContent().revision);
-  return { url, info };
+  return url;
 }

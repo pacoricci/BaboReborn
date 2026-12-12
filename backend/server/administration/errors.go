@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"baboreborn/backend/server/access"
+	"baboreborn/backend/server/hosting"
 )
 
 // Error text is the public API code; status classification uses identity, not text.
@@ -16,9 +17,11 @@ var (
 	errStorageCommit      = errors.New("storage_commit_failed")
 )
 
-// Unclassified operation errors are authorization or validation refusals.
 func errorStatus(err error) int {
+	var configError hosting.ConfigError
 	switch {
+	case errors.As(err, &configError):
+		return http.StatusBadRequest
 	case errors.Is(err, errOperationPending):
 		return http.StatusConflict
 	case errors.Is(err, errStorageUnavailable), errors.Is(err, errStorageRead),

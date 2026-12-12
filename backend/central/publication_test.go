@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"baboreborn/backend/compatibility"
+	"baboreborn/backend/content"
 	"baboreborn/backend/identity"
 	"baboreborn/backend/registry"
 )
@@ -134,12 +135,53 @@ func TestPublicationCatalogIsolationFreshnessAndAuthority(t *testing.T) {
 		t.Fatal("restart lost owned registration", owned, err)
 	}
 }
+func TestCatalogChangeHidesUnjoinableRoomsButKeepsStaffAccess(t *testing.T) {
+	s := testService(t)
+	s.Content = &content.Catalog{Revision: strings.Repeat("c", 64)}
+	s.VerifierRegistry = registry.NewVerifier(s.Origin, true, compatibility.Current())
+	_, owner := accountCookie(t, s, "catalog-owner")
+	staff, staffID := accountCookie(t, s, "catalog-staff")
+	id, key := publicationServer(t, s, owner, 1)
+	room := registry.PublishedRoom{ID: strings.Repeat("a", 32), Name: "Arena", Mode: "dm", Map: "Yard", Details: &registry.RoomDetails{MapID: "yard"}, Capacity: 16, Protocol: compatibility.Current().Protocol, Profile: compatibility.GameProfile()}
+	p := registry.Publication{Schema: registry.PublicationSchemaVersion, ServerID: id, Revision: 1, Rooms: []registry.PublishedRoom{room}, Staff: []registry.Assignment{{Account: staffID, Role: "admin"}}}
+	now := s.now()
+	s.Now = func() time.Time { return now }
+	for _, revision := range []string{"", strings.Repeat("b", 64), s.Content.Revision} {
+		now = now.Add(time.Second)
+		p.ContentRevision = revision
+		status, body := portalRequest(t, s, "", "POST", "/registry/v1/publication", publicationPacket(t, s, key, p))
+		if status != 200 {
+			t.Fatal("publication", status, string(body))
+		}
+		stale := revision != "" && revision != s.Content.Revision
+		ref := registry.RoomRef(id, room.ID)
+		status, body = portalRequest(t, s, "", "GET", "/api/v1/rooms", nil)
+		if status != 200 || strings.Contains(string(body), ref) == stale {
+			t.Fatal("room listing", status, string(body))
+		}
+		status, _ = portalRequest(t, s, "", "GET", "/api/v1/rooms/"+ref, nil)
+		if stale && status != 503 || !stale && status != 200 {
+			t.Fatal("room resolution", status)
+		}
+		status, body = portalRequest(t, s, staff, "GET", "/api/v1/manage/servers/"+id, nil)
+		var server managedServer
+		if status != 200 || json.Unmarshal(body, &server) != nil || !server.AssignmentVerified || server.ContentChanged != stale {
+			t.Fatal("staff view", status, string(body))
+		}
+	}
+}
+
 func TestPublicationRejectsInvalidSnapshotsAndReplacedKeys(t *testing.T) {
 	s := testService(t)
 	s.VerifierRegistry = registry.NewVerifier(s.Origin, true, compatibility.Current())
 	_, owner := accountCookie(t, s, "owner")
 	id, key := publicationServer(t, s, owner, 1)
 	p := registry.Publication{Schema: registry.PublicationSchemaVersion, ServerID: id, Revision: 1, Rooms: []registry.PublishedRoom{}, Staff: []registry.Assignment{}}
+	p.ContentRevision = "malformed"
+	if status, _ := portalRequest(t, s, "", "POST", "/registry/v1/publication", publicationPacket(t, s, key, p)); status != 400 {
+		t.Fatal("invalid catalog revision accepted", status)
+	}
+	p.ContentRevision = ""
 	packet := publicationPacket(t, s, key, p)
 	packet.Signature = "invalid"
 	status, _ := portalRequest(t, s, "", "POST", "/registry/v1/publication", packet)

@@ -18,6 +18,7 @@ import (
 	"baboreborn/backend/compatibility"
 	"baboreborn/backend/content"
 	"baboreborn/backend/identity"
+	"baboreborn/backend/registry"
 	"baboreborn/backend/server/access"
 	"baboreborn/backend/server/administration"
 	"baboreborn/backend/server/hosting"
@@ -117,7 +118,11 @@ func run() (err error) {
 	}
 	admin := administration.New(ctx, local.DB, auth, rooms)
 	reg.Apply = admin.ApplyAssociation
-	reg.Publication = admin.Publication
+	reg.Publication = func(ctx context.Context) (registry.Publication, error) {
+		p, err := admin.Publication(ctx)
+		p.ContentRevision = remote.Catalog.Revision
+		return p, err
+	}
 	reg.Verify = auth.VerifyRegistry
 	if err = admin.Load(startup); err != nil {
 		return err

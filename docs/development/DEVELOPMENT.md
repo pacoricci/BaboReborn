@@ -148,9 +148,12 @@ Linux CI runs full Chromium under Xvfb with Mesa software WebGL and the game's
 Low graphics preset. This keeps rendering from stalling the live networking and
 audio checks on runners without a GPU. Reproduce that profile with
 `BABOREBORN_SOFTWARE_GL=1 xvfb-run -a make test-browser` after installing
-`libegl-mesa0 libgl1-mesa-dri xvfb xauth` and Chromium. Local runs keep the default
-graphics preset. Traces retain DOM snapshots; continuous trace screenshots are
-disabled in the software profile, while explicit and failure screenshots remain.
+`libegl-mesa0 libgl1-mesa-dri xvfb xauth` and Chromium. On macOS, headless
+Chromium uses the GPU by default. To run with SwiftShader and the Low preset,
+use `BABOREBORN_SOFTWARE_GL=1 make test-browser`. SwiftShader can delay live
+audio beyond its playback deadline. The software
+profile keeps DOM snapshots, explicit screenshots and failure screenshots, and
+disables continuous trace screenshots.
 Failed GitHub browser shards retain `output/playwright/` as separate downloadable
 artifacts for seven days. Product tests capture open pages before closing their
 test rooms.

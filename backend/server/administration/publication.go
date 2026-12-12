@@ -12,6 +12,9 @@ func (s *Service) Publication(ctx context.Context) (registry.Publication, error)
 	defer s.mu.Unlock()
 	p := registry.Publication{Rooms: []registry.PublishedRoom{}, Staff: []registry.Assignment{}}
 	for _, r := range s.Rooms.Directory().Rooms {
+		if r.Stopped {
+			continue
+		}
 		i := r.Info
 		p.Rooms = append(p.Rooms, registry.PublishedRoom{Details: i.Details, ID: r.ID, Name: i.Name, Mode: i.Mode, Map: i.Map, Occupied: i.Occupied, Capacity: i.Capacity, Protocol: i.Protocol, Profile: i.Profile})
 	}

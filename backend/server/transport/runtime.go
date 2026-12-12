@@ -12,7 +12,6 @@ import (
 	"baboreborn/backend/gameconfig"
 	"baboreborn/backend/server/match"
 	"baboreborn/backend/server/replication"
-	"baboreborn/backend/server/wire"
 )
 
 type roomRuntime struct {
@@ -276,31 +275,23 @@ func (s *Server) run(ctx context.Context, wakes <-chan time.Time, now func() tim
 				var snapshotTime *time.Duration
 				if s.world.Tick%match.SnapshotEvery == 0 {
 					s.updateInfo()
-					captured := time.Now()
-					if err := replica.Publish(wire.Capture(s.world)); err != nil {
-						fail(err)
-						return
-					}
-					cues := wire.CaptureCues(s.world)
-					// A round change invalidates old visual cues, never required events.
-					current := cues[:0]
-					for _, cue := range cues {
-						if cue.Round == s.world.Match.Round && replica.TimeMS()-cue.OccurredAtMS < 250 {
-							current = append(current, cue)
+					// Installation takes a fresh snapshot. Without peers, only the
+					// simulation, discovery and required event cut need to advance.
+					if len(r.peers) > 0 {
+						captured := time.Now()
+						if err := r.publish(); err != nil {
+							fail(err)
+							return
 						}
-					}
-					if err := replica.OfferCues(s.world.Match.Round, s.world.Tick, current, now()); err != nil {
-						fail(err)
-						return
+						elapsed := time.Since(captured)
+						snapshotTime = &elapsed
+						if s.trace.enabled.Load() {
+							for _, p := range r.peers {
+								s.trace.record(p.connection, now(), traceSample{Kind: "published", Tick: s.world.Tick, DurationMS: float64(elapsed.Nanoseconds()) / 1e6})
+							}
+						}
 					}
 					s.world.DrainCues()
-					elapsed := time.Since(captured)
-					snapshotTime = &elapsed
-					if s.trace.enabled.Load() {
-						for _, p := range r.peers {
-							s.trace.record(p.connection, now(), traceSample{Kind: "published", Tick: s.world.Tick, DurationMS: float64(elapsed.Nanoseconds()) / 1e6})
-						}
-					}
 				}
 				s.recordStep(time.Since(start), i > 0, snapshotTime)
 			}

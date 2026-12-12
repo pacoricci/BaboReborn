@@ -4,6 +4,7 @@ package main
 import (
 	"context"
 	"crypto/rsa"
+	"errors"
 	"flag"
 	"fmt"
 	"log"
@@ -153,10 +154,18 @@ func run() (err error) {
 	s := &http.Server{Addr: *addr, Handler: service.Handler(), ReadHeaderTimeout: 5 * time.Second}
 	shutdownDone := make(chan error, 1)
 	go func() {
-		<-ctx.Done()
+		if lost := c.WaitForLeaseLoss(ctx); lost != nil {
+			cancel()
+			shutdownDone <- errors.Join(lost, s.Close())
+			return
+		}
 		timeout, done := context.WithTimeout(context.Background(), 3*time.Second)
 		defer done()
-		shutdownDone <- s.Shutdown(timeout)
+		shutdownErr := s.Shutdown(timeout)
+		if shutdownErr != nil {
+			shutdownErr = errors.Join(shutdownErr, s.Close())
+		}
+		shutdownDone <- shutdownErr
 	}()
 	log.Printf("Portal identity v1 ready on %s", *addr)
 	if *cert != "" {
@@ -164,9 +173,10 @@ func run() (err error) {
 	} else {
 		err = s.ListenAndServe()
 	}
+	// Join the lease reader on listener startup errors as well as normal shutdown.
+	cancel()
 	if err == http.ErrServerClosed {
-		// Closing the listener precedes draining the handlers that still use storage.
-		return <-shutdownDone
+		err = nil
 	}
-	return err
+	return errors.Join(err, <-shutdownDone)
 }

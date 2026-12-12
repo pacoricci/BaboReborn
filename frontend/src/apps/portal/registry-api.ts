@@ -13,6 +13,7 @@ export interface Server {
   release?: ServerRelease;
   role: string;
   assignmentVerified: boolean;
+  contentChanged?: boolean;
   id: string;
   name: string;
   region: string;
@@ -80,6 +81,7 @@ export function serverState(server: Server): string {
   if (server.publicKey && server.revision !== server.appliedRevision) return 'Applying changes';
   if (server.release?.status === 'update_required') return 'Update required';
   if (server.release?.status === 'incompatible') return 'Incompatible version';
+  if (server.contentChanged) return 'Restart to load new content';
   if (server.online)
     return server.release?.status === 'update_available' ? 'Online · update available' : 'Online';
   if (server.status === 'pending' && !server.publicKey) return 'Awaiting association';

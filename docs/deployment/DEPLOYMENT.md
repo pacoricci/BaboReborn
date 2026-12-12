@@ -140,7 +140,9 @@ docker compose logs --tail=100 central
 Local PostgreSQL starts automatically as a dependency of central. For an external
 database, provision it before starting central; Compose does not manage its
 lifecycle. Central fails startup if it cannot connect or initialize/validate the
-schema. The HTTP healthcheck is a liveness check, not a continuous database check.
+schema. The HTTP healthcheck reports process liveness. If central detects that the
+PostgreSQL session holding its exclusive lock has disconnected, it stops serving
+and exits. A new process must acquire the lock before serving again.
 
 First startup requires an empty PostgreSQL database and fresh central/community
 data volumes. Startup initializes the
@@ -177,6 +179,11 @@ metadata alongside the compatibility descriptor:
   from a network failure.
 
 Catalog admission requires valid presence, association, and room publication.
+Community servers pin the content catalog at startup. When a signed publication
+reports a different catalog revision, central hides the rooms and **Manage servers**
+shows a restart notice. Restart that community server once its matches are empty.
+Older publishers omit the revision, so check their content after a catalog change.
+
 Release observations are held in central memory and expire after the registry
 presence window (90 seconds). A central restart clears them; heartbeats rebuild
 them. An expired observation
@@ -217,11 +224,9 @@ For invalid/expired codes or installation recovery, generate a new code, replace
 the file, and restart with its path configured. An associated data directory cannot
 be redirected to another central.
 
-The server fetches its catalog and selected maps from central at startup and room
-preparation; the community image has no independent map/client bundle.
-After changing the central content catalog, restart community servers so new
-browser sessions and room hosts use the same content revision. A server with an
-older catalog can still appear online while match entry fails.
+The server fetches its catalog at startup and selected maps during room
+preparation. The community image has no independent map or client bundle.
+See [community release advice](#community-release-advice) for catalog changes.
 
 ## Health and public verification
 
@@ -402,8 +407,10 @@ Every 15 minutes, `./deploy.sh --follow` reads the release from
 `CENTRAL_ORIGIN/api/v1/release`. When it differs from the installed one, it asks
 the server to close admission only if no humans are connected, then deploys it
 as above, with backup and rollback, and replaces itself with that release's
-`deploy.sh`. Failed or unrecognized drain responses defer the update. Aborted
-deployments reopen admission; restarting the process also reopens it. Servers
+`deploy.sh`. The timer waits if the server is absent, stopped, paused or restarting.
+Failed or unrecognized drain responses also defer the update. Use a manual
+deployment to start a stopped host. Aborted deployments reopen admission.
+Restarting the process also reopens it. Servers
 without authenticated drain support need one manual update before following.
 Runs that find the host current log
 nothing; `journalctl -u 'baboreborn-follow@*'` shows the rest.

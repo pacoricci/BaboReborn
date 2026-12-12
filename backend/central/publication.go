@@ -110,6 +110,16 @@ func (s *Service) snapshot(d registry.Descriptor) (publishedSnapshot, bool) {
 func (s *Service) fresh(p publishedSnapshot, d registry.Descriptor) bool {
 	return d.Online && p.Received.After(s.now().Add(-registry.PublicationLifetime))
 }
+func (s *Service) contentChanged(p publishedSnapshot) bool {
+	revision := p.Publication.ContentRevision
+	return revision != "" && s.Content != nil && revision != s.Content.Revision
+}
+
+// A stale catalog prevents joining rooms, but staff can still manage the host.
+func (s *Service) playable(d registry.Descriptor) (publishedSnapshot, bool) {
+	p, ok := s.snapshot(d)
+	return p, ok && s.fresh(p, d) && !s.contentChanged(p)
+}
 func publishedRoom(room registry.PublishedRoom, d registry.Descriptor, p publishedSnapshot) directoryRoom {
 	return directoryRoom{room, registry.RoomRef(d.ID, room.ID), d.Name, d.Origin, d.Region, p.Received}
 }
@@ -129,8 +139,8 @@ func (s *Service) publicRooms(w http.ResponseWriter, r *http.Request) {
 			identity.Error(w, http.StatusNotFound, "room_not_found")
 			return
 		}
-		p, ok := s.snapshot(d)
-		if !ok || !s.fresh(p, d) {
+		p, ok := s.playable(d)
+		if !ok {
 			identity.Error(w, http.StatusServiceUnavailable, "room_unavailable")
 			return
 		}
@@ -150,8 +160,8 @@ func (s *Service) publicRooms(w http.ResponseWriter, r *http.Request) {
 	}
 	rooms := []directoryRoom{}
 	for _, d := range ds {
-		p, ok := s.snapshot(d)
-		if !ok || !s.fresh(p, d) {
+		p, ok := s.playable(d)
+		if !ok {
 			continue
 		}
 		for _, room := range p.Publication.Rooms {
@@ -172,6 +182,7 @@ type managedServer struct {
 	registry.Descriptor
 	Role               string `json:"role"`
 	AssignmentVerified bool   `json:"assignmentVerified"`
+	ContentChanged     bool   `json:"contentChanged,omitempty"`
 }
 
 func (s *Service) managementServers(ctx context.Context, account string) ([]managedServer, error) {
@@ -208,10 +219,11 @@ func (s *Service) managementView(d registry.Descriptor, account string) (managed
 	if role == "" && d.TransferTo != account {
 		return managedServer{}, false
 	}
-	verified := role == "owner" || ok && s.fresh(p, d)
+	fresh := ok && s.fresh(p, d)
+	verified := role == "owner" || fresh
 	if role != "owner" && d.TransferTo != account {
 		// Delegated readers receive connection data, never ownership operations or candidates.
 		d = registry.Descriptor{ID: d.ID, Name: d.Name, Region: d.Region, Origin: d.Origin, PublicKey: d.PublicKey, Online: d.Online, Compatible: d.Compatible, Status: d.Status}
 	}
-	return managedServer{Release: s.serverRelease(d), Descriptor: d, Role: role, AssignmentVerified: verified}, true
+	return managedServer{Release: s.serverRelease(d), Descriptor: d, Role: role, AssignmentVerified: verified, ContentChanged: fresh && s.contentChanged(p)}, true
 }

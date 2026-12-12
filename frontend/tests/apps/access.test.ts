@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { MatchAccess } from '../../src/apps/match/access';
 import type { AccessEvent } from '../../src/apps/match/access';
-import { CLOSE, CLOSE_REASON } from '../../src/contracts/session';
+import type { ServerInfo } from '../../src/contracts/server';
+import { CLOSE, CLOSE_REASON, PROTOCOL } from '../../src/contracts/session';
 
 const room = 'a'.repeat(32);
 const server = 'b'.repeat(32);
@@ -11,10 +12,28 @@ function fixture(search = '', store = new Map<string, string>()) {
   const events: AccessEvent[] = [];
   const calls: string[] = [];
   const timers: { action: () => void; delay: number; cancelled: boolean }[] = [];
+  const info: ServerInfo = {
+    schema: 1,
+    name: 'Arena',
+    mode: 'dm',
+    map: 'Yard',
+    protocol: PROTOCOL,
+    profile: 'f'.repeat(64),
+    occupied: 2,
+    capacity: 2,
+    details: {
+      players: 1,
+      spectators: 0,
+      bots: 1,
+      mapId: 'yard',
+      scoreLimit: 50,
+      timeLimitSeconds: 300,
+    },
+  };
   const services = {
-    rooms() {
-      calls.push('rooms');
-      return Promise.resolve([{ id: room, name: 'Arena' }]);
+    room(id: string) {
+      calls.push('room');
+      return Promise.resolve({ id, info });
     },
     identity() {
       calls.push('identity');
@@ -24,11 +43,12 @@ function fixture(search = '', store = new Map<string, string>()) {
         expired: false,
       });
     },
-    prepare(url: URL) {
+    prepare(url: URL, received: ServerInfo) {
+      assert.equal(received, info);
       calls.push('prepare');
       const prepared = new URL(url);
       prepared.searchParams.set('profile', 'verified');
-      return Promise.resolve({ url: prepared, info: { name: 'Live arena' } });
+      return Promise.resolve(prepared);
     },
     storage: {
       getItem: (name: string) => store.get(name) ?? null,
@@ -59,10 +79,10 @@ function fixture(search = '', store = new Map<string, string>()) {
 void test('admission checks room, identity and compatibility in order before opening as a spectator', async () => {
   const f = fixture();
   await f.access.connect();
-  assert.deepEqual(f.calls, ['rooms', 'identity', 'prepare']);
+  assert.deepEqual(f.calls, ['room', 'identity', 'prepare']);
   assert.deepEqual(
     f.events.map((event) => event.type),
-    ['checking', 'room', 'portal', 'identity', 'room', 'open'],
+    ['checking', 'room', 'portal', 'identity', 'open'],
   );
   assert.equal(f.access.invite!.href, `https://arena.example/rooms/${server}.${room}`);
   assert.equal(f.access.url.searchParams.get('guest'), null);
@@ -87,10 +107,11 @@ void test('invalid invitations, missing rooms and expired accounts cannot reach 
     ['room', 'failed'],
   );
   const missing = fixture();
-  missing.services.rooms = () => Promise.resolve([]);
+  const resolveRoom = missing.services.room.bind(missing.services);
+  missing.services.room = () => resolveRoom('another-room');
   await missing.access.connect();
   assert.equal(missing.events.at(-1)!.type, 'failed');
-  assert.deepEqual(missing.calls, []);
+  assert.deepEqual(missing.calls, ['room']);
   const expired = fixture();
   expired.services.identity = () =>
     Promise.resolve({
@@ -107,7 +128,7 @@ void test('administrative recovery persists exactly three increasing retries and
   const store = new Map<string, string>();
   for (let attempt = 1; attempt <= 3; attempt++) {
     const f = fixture('?rejoin=1', store);
-    f.services.rooms = () => Promise.reject(new Error('Restarting'));
+    f.services.room = () => Promise.reject(new Error('Restarting'));
     await f.access.connect();
     assert.equal(store.get(key), String(attempt));
     assert.equal(f.timers[0]!.delay, attempt * 1000);
@@ -176,17 +197,17 @@ void test('unavailable or corrupt retry storage fails to manual recovery without
 });
 
 void test('page disposal suppresses every pending admission stage and delayed redirect', async () => {
-  for (const stage of ['rooms', 'identity', 'prepare'] as const) {
+  for (const stage of ['room', 'identity', 'prepare'] as const) {
     const f = fixture();
     let resolve!: () => void;
     const gate = new Promise<void>((done) => {
       resolve = done;
     });
     // Keep each service's signature while pausing exactly one awaited boundary.
-    if (stage === 'rooms')
-      f.services.rooms = async () => {
+    if (stage === 'room')
+      f.services.room = async () => {
         await gate;
-        return [];
+        throw new Error('Late room failure');
       };
     if (stage === 'identity')
       f.services.identity = async () => {
@@ -196,7 +217,7 @@ void test('page disposal suppresses every pending admission stage and delayed re
     if (stage === 'prepare')
       f.services.prepare = async (url) => {
         await gate;
-        return { url, info: { name: 'Late' } };
+        return url;
       };
     const pending = f.access.connect();
     await Promise.resolve();

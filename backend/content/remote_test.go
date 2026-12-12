@@ -40,8 +40,12 @@ func TestCentralCatalogCDNAndVerifiedRoomPreparation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(arenas) != 3 || arenas[0].ID != "yard" || arenas[1].ID != "crossing" || requests.Load() != 3 {
+	if len(arenas) != 3 || arenas[0].ID != "yard" || arenas[1].ID != "crossing" || arenas[2].ID != "yard" || requests.Load() != 2 {
 		t.Fatal("rotation differs from selected central maps")
+	}
+	arenas[2].Walls[0].X++
+	if arenas[0].Walls[0] == arenas[2].Walls[0] {
+		t.Fatal("repeated rotation slots share mutable geometry")
 	}
 	cdn.Close()
 	if _, err = remote.Rotation(context.Background(), []string{"yard"}); err == nil {

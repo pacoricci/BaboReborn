@@ -70,14 +70,9 @@ func (s *Server) serveSocket(ctx context.Context, w http.ResponseWriter, r *http
 
 // refuseUpgrade returns a nonzero HTTP status when the socket must not open.
 func (s *Server) refuseUpgrade(r *http.Request, discovery bool) (int, string) {
-	select {
-	case <-s.done:
-		return http.StatusServiceUnavailable, "room_stopped"
-	default:
-	}
 	query := r.URL.Query()
 	switch {
-	case s.retirement.Load() != nil:
+	case s.Stopped() || s.Retiring():
 		return http.StatusServiceUnavailable, "room_stopped"
 	case !discovery && s.ContentRevision != "" && query.Get("content") != s.ContentRevision:
 		return http.StatusUpgradeRequired, "content_changed"

@@ -538,6 +538,38 @@ func TestExpiredIdentityOffersRecoveryWithoutGuestOrStaffPrivileges(t *testing.T
 	}
 }
 
+func TestRoomConfigurationMatchesTheEditorContract(t *testing.T) {
+	f := setup(t)
+	c := config()
+	c.Mode = ""
+	c.Bots = c.Capacity
+	status, body := f.request(t, f.owner, "POST", "/api/v1/admin/rooms", map[string]any{"config": c})
+	var problem struct{ Error string }
+	if status != http.StatusBadRequest || json.Unmarshal(body, &problem) != nil || problem.Error != "invalid_bot_count" {
+		t.Fatal(status, string(body))
+	}
+	c.Bots = 0
+	status, body = f.request(t, f.owner, "POST", "/api/v1/admin/rooms", map[string]any{"config": c})
+	var directory hosting.Directory
+	if status != http.StatusCreated || json.Unmarshal(body, &directory) != nil {
+		t.Fatal(status, string(body))
+	}
+	id := directory.CreatedRoomID
+	// Simulate a saved configuration from before the mode became explicit.
+	raw, err := json.Marshal(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.DB.Exec("UPDATE rooms SET configuration=$1 WHERE id=$2", string(raw), id); err != nil {
+		t.Fatal(err)
+	}
+	status, body = f.request(t, f.owner, "GET", "/api/v1/admin/rooms/"+id, nil)
+	var saved hosting.Config
+	if status != http.StatusOK || json.Unmarshal(body, &saved) != nil || saved.Mode != match.ModeDM {
+		t.Fatal(status, string(body))
+	}
+}
+
 func TestRenamePersistsMetadataWithoutInterruptingTheMatch(t *testing.T) {
 	f := setup(t)
 	status, data := f.request(t, f.owner, "POST", "/api/v1/admin/rooms", map[string]any{"config": config()})

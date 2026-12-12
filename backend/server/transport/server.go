@@ -99,15 +99,21 @@ func encode(v any) []byte {
 	}
 	return b
 }
+func (s *Server) Stopped() bool {
+	select {
+	case <-s.done:
+		return true
+	default:
+		return false
+	}
+}
 func (s *Server) Handler(ctx context.Context) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/diagnostics", s.diagnostics)
 	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
-		select {
-		case <-s.done:
+		if s.Stopped() {
 			identity.Error(w, http.StatusServiceUnavailable, "room_stopped")
 			return
-		default:
 		}
 		w.Header().Set("Content-Type", "application/json")
 		if _, err := w.Write(encode(map[string]any{"status": "ok", "protocol": gameconfig.ProtocolVersion})); err != nil {
