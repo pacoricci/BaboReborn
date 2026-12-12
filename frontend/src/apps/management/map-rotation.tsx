@@ -1,97 +1,92 @@
-import { createSignal, For, Index, onCleanup, onMount, Show } from 'solid-js';
-import { currentContent, loadMap } from '../../content/runtime';
-import { themeByID } from '../../content/types';
-import { MAX_ROTATION_MAPS } from './rules';
+import { createMemo, createSignal, For, Index, Show } from 'solid-js';
 import type { ManagedRoomDirectory } from '../../contracts/server';
+import { MapPreview } from './map-preview';
+import type { MapPreviews } from './map-preview';
+import { MAX_ROTATION_MAPS } from './rules';
+import './map-rotation.css';
 
-// Draw the actual arena geometry, using the same orientation and colors as the editor.
-function MapPreview(props: { id: string }) {
-  let canvas!: HTMLCanvasElement;
-  const [status, setStatus] = createSignal('Loading preview…');
-  let disposed = false;
-  onCleanup(() => {
-    disposed = true;
-  });
-  onMount(() => {
-    const info = currentContent().maps.find((map) => map.id === props.id);
-    if (!info) {
-      setStatus('Preview unavailable');
-      return;
-    }
-    void loadMap(info)
-      .then((map) => {
-        if (disposed) return;
-        const context = canvas.getContext('2d');
-        if (!context) {
-          setStatus('Preview unavailable');
-          return;
-        }
-        const theme = themeByID(currentContent(), map.theme);
-        const scale = Math.min(288 / map.width, 168 / map.height);
-        const x = (320 - map.width * scale) / 2;
-        const y = (200 - map.height * scale) / 2;
-        context.fillStyle = theme.planFloor;
-        context.fillRect(x, y, map.width * scale, map.height * scale);
-        for (const wall of map.walls) {
-          const material = theme.materials[wall.material ?? theme.defaultMaterial]!;
-          context.fillStyle = `hsl(${material.wallHue} 15% ${Math.min(69, 27 + (wall.height ?? 0.7) * 7)}%)`;
-          context.fillRect(
-            x + wall.x * scale,
-            y + (map.height - wall.y - wall.h) * scale,
-            wall.w * scale,
-            wall.h * scale,
-          );
-        }
-        if (map.teams) {
-          for (const [team, color] of [
-            [map.teams.blue, '#62baff'],
-            [map.teams.red, '#ff775c'],
-          ] as const) {
-            context.fillStyle = color;
-            context.beginPath();
-            context.arc(
-              x + team.base.x * scale,
-              y + (map.height - team.base.y) * scale,
-              4,
-              0,
-              Math.PI * 2,
-            );
-            context.fill();
-          }
-        }
-        setStatus('');
-      })
-      .catch(() => {
-        if (!disposed) setStatus('Preview unavailable');
-      });
-  });
+const icons = {
+  add: 'M12 5v14M5 12h14',
+  included: 'm4 12 5 5L20 6',
+  up: 'm5 15 7-7 7 7',
+  down: 'm5 9 7 7 7-7',
+  remove: 'M6 6l12 12M6 18 18 6',
+  drag: 'M9 6h.1M15 6h.1M9 12h.1M15 12h.1M9 18h.1M15 18h.1',
+  search: 'M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0Zm-2 5 6 6',
+};
+
+function Icon(props: { name: keyof typeof icons }) {
   return (
-    <div class="map-preview" aria-hidden="true">
-      <canvas
-        ref={(element) => {
-          canvas = element;
-        }}
-        width="320"
-        height="200"
-      />
-      <Show when={status()}>
-        <span>{status()}</span>
-      </Show>
-    </div>
+    <svg
+      aria-hidden="true"
+      width="20"
+      height="20"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-width={props.name === 'drag' ? 3 : 2}
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    >
+      <path d={icons[props.name]} />
+    </svg>
   );
 }
 
 export function MapRotation(props: {
   maps: ManagedRoomDirectory['maps'];
+  name(id: string): string;
+  previews: MapPreviews;
   rotation: string[];
-  mode: string;
+  ctf: boolean;
   disabled: boolean;
   change(rotation: string[]): void;
 }) {
-  const [panel, setPanel] = createSignal('catalog');
+  const [panel, setPanel] = createSignal<'catalog' | 'rotation'>('catalog');
+  const [selected, setSelected] = createSignal(props.rotation[0]);
+  const [query, setQuery] = createSignal('');
   const [dragging, setDragging] = createSignal<number | null>(null);
+  const [target, setTarget] = createSignal<number | null>(null);
   const [announcement, setAnnouncement] = createSignal('');
-  const name = (id: string) => props.maps.find((map) => map.id === id)?.name ?? id;
+  let order!: HTMLOListElement;
+  let catalog!: HTMLUListElement;
+  const full = () => props.rotation.length >= MAX_ROTATION_MAPS;
+  const compatible = (id: string) => props.maps.some((map) => map.id === id);
+  const matches = createMemo(() => {
+    const term = query().trim().toLowerCase();
+    return props.maps.filter((map) => map.name.toLowerCase().includes(term));
+  });
+  const preview = createMemo(
+    () => props.maps.find((map) => map.id === selected()) ?? props.maps[0],
+  );
+  const remaining = createMemo(() => props.maps.filter((map) => !props.rotation.includes(map.id)));
+  const count = () => `${props.rotation.length}/${MAX_ROTATION_MAPS}`;
+
+  function update(rotation: string[], message: string) {
+    if (props.disabled) return;
+    props.change(rotation);
+    setAnnouncement(message);
+  }
+  function add(id: string) {
+    if (full() || props.disabled) return;
+    setSelected(id);
+    const rotation = [...props.rotation, id];
+    update(rotation, `${props.name(id)} added at position ${rotation.length}.`);
+    order.scrollTop = order.scrollHeight;
+  }
+  function remove(index: number) {
+    const id = props.rotation[index]!;
+    update(
+      props.rotation.filter((_, i) => i !== index),
+      `${props.name(id)} removed from position ${index + 1}.`,
+    );
+  }
+  function showInCatalog(id: string) {
+    if (!compatible(id)) return;
+    setQuery('');
+    setSelected(id);
+    catalog.querySelector('.selected')?.scrollIntoView({ block: 'nearest' });
+  }
   function move(from: number, to: number) {
     if (
       props.disabled ||
@@ -105,12 +100,16 @@ export function MapRotation(props: {
     const rotation = [...props.rotation];
     const [id] = rotation.splice(from, 1);
     rotation.splice(to, 0, id!);
-    props.change(rotation);
-    setAnnouncement(`${name(id!)} moved to position ${to + 1}.`);
-    queueMicrotask(() => document.getElementById(`rotation-position-${to}`)?.focus());
+    update(rotation, `${props.name(id!)} moved to position ${to + 1}.`);
+    document.getElementById(`rotation-position-${to}`)?.focus();
   }
+  function endDrag() {
+    setDragging(null);
+    setTarget(null);
+  }
+
   return (
-    <fieldset disabled={props.disabled} class="map-picker">
+    <fieldset disabled={props.disabled} class="map-picker" data-panel={panel()}>
       <nav class="map-picker-tabs" aria-label="Map selection views">
         <button
           type="button"
@@ -124,140 +123,258 @@ export function MapRotation(props: {
           aria-pressed={panel() === 'rotation'}
           onClick={() => setPanel('rotation')}
         >
-          Rotation ({props.rotation.length}/{MAX_ROTATION_MAPS})
+          Rotation {count()}
         </button>
       </nav>
-      <div class="map-picker-layout" data-panel={panel()}>
-        <section class="map-catalog" aria-label="Map catalog">
-          <h3>Maps</h3>
-          <p class="muted">Select a map to add it to the rotation.</p>
-          <div class="map-cards">
-            <For each={props.maps.filter((map) => props.mode !== 'ctf' || map.ctf)}>
-              {(map) => {
-                const positions = () =>
-                  props.rotation.flatMap((id, index) => (id === map.id ? [index + 1] : []));
-                return (
+      <section class="map-catalog" aria-label="Map catalog">
+        <div class="map-search">
+          <Icon name="search" />
+          <input
+            type="search"
+            aria-label="Search maps"
+            placeholder="Search maps"
+            value={query()}
+            onInput={(event) => {
+              setQuery(event.currentTarget.value);
+              catalog.scrollTop = 0;
+              if (matches().length && !matches().some((map) => map.id === selected()))
+                setSelected(matches()[0]!.id);
+            }}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' || event.key === 'ArrowDown') {
+                event.preventDefault();
+                catalog.querySelector('button')?.focus();
+              }
+            }}
+          />
+        </div>
+        <ul
+          ref={(element) => {
+            catalog = element;
+          }}
+        >
+          <For
+            each={matches()}
+            fallback={
+              <li class="muted">
+                {props.maps.length ? 'No matching maps.' : 'No maps for this mode.'}
+              </li>
+            }
+          >
+            {(map) => {
+              const last = () => props.rotation.lastIndexOf(map.id);
+              const included = () => last() >= 0;
+              const copies = () => props.rotation.filter((id) => id === map.id).length;
+              return (
+                <li classList={{ selected: preview()?.id === map.id }}>
                   <button
                     type="button"
-                    class="map-card"
-                    classList={{ selected: positions().length > 0 }}
-                    aria-label={`Add ${map.name}`}
-                    disabled={props.rotation.length >= MAX_ROTATION_MAPS}
-                    onClick={() => {
-                      if (props.disabled || props.rotation.length >= MAX_ROTATION_MAPS) return;
-                      props.change([...props.rotation, map.id]);
-                      setAnnouncement(`${map.name} added at position ${props.rotation.length}.`);
+                    class="map-choice"
+                    aria-label={`Preview ${map.name}`}
+                    aria-pressed={preview()?.id === map.id}
+                    onClick={() => setSelected(map.id)}
+                    onKeyDown={(event) => {
+                      if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+                      event.preventDefault();
+                      const row = event.currentTarget.parentElement!;
+                      const next =
+                        event.key === 'ArrowUp'
+                          ? row.previousElementSibling
+                          : row.nextElementSibling;
+                      const button = next?.querySelector('button');
+                      button?.focus();
+                      button?.click();
                     }}
                   >
-                    <MapPreview id={map.id} />
-                    <span class="map-card-caption">
-                      <strong>{map.name}</strong>
-                      <span>{positions().join(', ') || '+'}</span>
-                    </span>
+                    <MapPreview
+                      previews={props.previews}
+                      id={map.id}
+                      name={map.name}
+                      ctf={props.ctf}
+                      thumbnail
+                    />
+                    <span>{map.name}</span>
                   </button>
-                );
-              }}
-            </For>
-          </div>
-        </section>
-        <section class="rotation-editor" aria-label="Selected rotation">
+                  <button
+                    type="button"
+                    class="map-toggle"
+                    aria-label={
+                      included()
+                        ? `Remove ${map.name} from rotation`
+                        : `Add ${map.name} to rotation`
+                    }
+                    title={included() ? `Remove from position ${last() + 1}` : 'Add to rotation'}
+                    classList={{ included: included() }}
+                    disabled={!included() && full()}
+                    onClick={() => (included() ? remove(last()) : add(map.id))}
+                  >
+                    <Show
+                      when={copies() > 1}
+                      fallback={<Icon name={included() ? 'included' : 'add'} />}
+                    >
+                      ×{copies()}
+                    </Show>
+                  </button>
+                </li>
+              );
+            }}
+          </For>
+        </ul>
+      </section>
+
+      <section class="map-inspector" aria-label="Map preview">
+        <Show when={preview()}>
+          {(map) => (
+            <>
+              <MapPreview
+                previews={props.previews}
+                id={map().id}
+                name={map().name}
+                ctf={props.ctf}
+              />
+              <div class="preview-actions">
+                <h3 title={map().name}>{map().name}</h3>
+                <button
+                  type="button"
+                  title={`Replace rotation with ${map().name}`}
+                  disabled={props.rotation.length === 1 && props.rotation[0] === map().id}
+                  onClick={() => update([map().id], `Only ${map().name} in rotation.`)}
+                >
+                  Only this map
+                </button>
+                <button type="button" disabled={full()} onClick={() => add(map().id)}>
+                  <Show when={!full()} fallback="Rotation full">
+                    <Icon name="add" />
+                    {props.rotation.includes(map().id) ? 'Add again' : 'Add to rotation'}
+                  </Show>
+                </button>
+              </div>
+            </>
+          )}
+        </Show>
+      </section>
+
+      <section class="rotation-editor" aria-label="Selected rotation">
+        <header>
           <h3>
-            Rotation{' '}
-            <small>
-              {props.rotation.length}/{MAX_ROTATION_MAPS}
-            </small>
+            Rotation <small>{count()}</small>
           </h3>
-          <p class="muted">Drag to reorder, or use the arrow buttons.</p>
-          <Show when={props.rotation.length >= MAX_ROTATION_MAPS}>
-            <p class="notice">Rotation full. Remove a map to add another.</p>
-          </Show>
-          <Show when={!props.rotation.length}>
-            <p class="empty-state">Choose at least one map.</p>
-          </Show>
-          <ol>
-            <Index each={props.rotation}>
-              {(id, index) => (
-                <li
-                  classList={{ 'is-dragging': dragging() === index }}
-                  onDragOver={(event) => {
-                    if (dragging() !== null && !props.disabled) event.preventDefault();
+          <button
+            type="button"
+            disabled={full() || !remaining().length}
+            title="Add remaining maps in catalog order, up to the limit"
+            onClick={() => {
+              const rotation = [...props.rotation, ...remaining().map((map) => map.id)].slice(
+                0,
+                MAX_ROTATION_MAPS,
+              );
+              update(rotation, `${rotation.length} maps in rotation.`);
+            }}
+          >
+            Fill
+          </button>
+          <button
+            type="button"
+            disabled={!props.rotation.length}
+            onClick={() => update([], 'Rotation cleared.')}
+          >
+            Clear
+          </button>
+        </header>
+        <ol
+          ref={(element) => {
+            order = element;
+          }}
+        >
+          <Index each={props.rotation} fallback={<li class="muted">Use + to add a map.</li>}>
+            {(id, index) => (
+              <li
+                classList={{
+                  'is-dragging': dragging() === index,
+                  'drop-before': target() === index && dragging()! > index,
+                  'drop-after': target() === index && dragging()! < index,
+                }}
+                onDragOver={(event) => {
+                  if (dragging() === null || props.disabled) return;
+                  event.preventDefault();
+                  setTarget(index);
+                }}
+                onDrop={(event) => {
+                  event.preventDefault();
+                  const from = dragging();
+                  endDrag();
+                  if (from !== null) move(from, index);
+                }}
+              >
+                <button
+                  type="button"
+                  class="rotation-position"
+                  id={`rotation-position-${index}`}
+                  draggable={!props.disabled}
+                  aria-label={`${props.name(id())}, position ${index + 1}. Use Alt and arrow keys to reorder.`}
+                  title="Preview or drag to reorder"
+                  onClick={() => showInCatalog(id())}
+                  onDragStart={(event) => {
+                    setDragging(index);
+                    if (event.dataTransfer) {
+                      event.dataTransfer.effectAllowed = 'move';
+                      event.dataTransfer.setData('text/plain', String(index));
+                    }
                   }}
-                  onDrop={(event) => {
-                    event.preventDefault();
-                    const from = dragging();
-                    setDragging(null);
-                    if (from !== null) move(from, index);
+                  onDragEnd={endDrag}
+                  onKeyDown={(event) => {
+                    if (event.altKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
+                      event.preventDefault();
+                      move(index, index + (event.key === 'ArrowUp' ? -1 : 1));
+                    }
                   }}
                 >
-                  <button
-                    type="button"
-                    class="rotation-position"
-                    id={`rotation-position-${index}`}
-                    draggable={!props.disabled}
-                    aria-label={`${name(id())}, position ${index + 1}. Use Alt and arrow keys to reorder.`}
-                    onDragStart={(event) => {
-                      setDragging(index);
-                      if (event.dataTransfer) {
-                        event.dataTransfer.effectAllowed = 'move';
-                        event.dataTransfer.setData('text/plain', String(index));
-                      }
-                    }}
-                    onDragEnd={() => setDragging(null)}
-                    onKeyDown={(event) => {
-                      if (event.altKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
-                        event.preventDefault();
-                        move(index, index + (event.key === 'ArrowUp' ? -1 : 1));
-                      }
-                    }}
-                  >
-                    {name(id())}
-                  </button>
-                  <Show
-                    when={
-                      !props.maps.some(
-                        (map) => map.id === id() && (props.mode !== 'ctf' || map.ctf),
-                      )
-                    }
-                  >
-                    <small class="error">Not compatible with this mode</small>
-                  </Show>
-                  <div class="inline-actions">
-                    <button
-                      type="button"
-                      disabled={index === 0}
-                      aria-label={`Move ${name(id())} up`}
-                      onClick={() => move(index, index - 1)}
-                    >
-                      ↑
-                    </button>
-                    <button
-                      type="button"
-                      disabled={index === props.rotation.length - 1}
-                      aria-label={`Move ${name(id())} down`}
-                      onClick={() => move(index, index + 1)}
-                    >
-                      ↓
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={`Remove ${name(id())}`}
-                      onClick={() => {
-                        props.change(props.rotation.filter((_, i) => i !== index));
-                        setAnnouncement('Map removed.');
-                      }}
-                    >
-                      Remove
-                    </button>
-                  </div>
-                </li>
-              )}
-            </Index>
-          </ol>
-        </section>
-      </div>
-      <p class="visually-hidden" role="status">
+                  <Icon name="drag" />
+                  <span class="position-number">{index + 1}</span>
+                  <span>
+                    {props.name(id())}
+                    <Show when={!compatible(id())}>
+                      <small class="error">Not compatible with this mode</small>
+                    </Show>
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  disabled={index === 0}
+                  aria-label={`Move ${props.name(id())} up`}
+                  onClick={() => move(index, index - 1)}
+                >
+                  <Icon name="up" />
+                </button>
+                <button
+                  type="button"
+                  disabled={index === props.rotation.length - 1}
+                  aria-label={`Move ${props.name(id())} down`}
+                  onClick={() => move(index, index + 1)}
+                >
+                  <Icon name="down" />
+                </button>
+                <button
+                  type="button"
+                  class="remove-map"
+                  aria-label={`Remove ${props.name(id())}`}
+                  onClick={() => {
+                    remove(index);
+                    const next = Math.min(index, props.rotation.length - 1);
+                    if (next >= 0) document.getElementById(`rotation-position-${next}`)?.focus();
+                    else setPanel('catalog');
+                  }}
+                >
+                  <Icon name="remove" />
+                </button>
+              </li>
+            )}
+          </Index>
+        </ol>
+      </section>
+      <span class="visually-hidden" role="status">
         {announcement()}
-      </p>
+      </span>
     </fieldset>
   );
 }

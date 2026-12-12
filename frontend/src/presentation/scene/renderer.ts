@@ -1,5 +1,5 @@
 import { ArenaObjects } from '../environment/arena-objects';
-import { FloorDecals } from '../environment/floor-decals';
+import type { FloorDecals } from '../environment/floor-decals';
 import { ArenaActors } from '../actors/arena-actors';
 import { BloodEffects } from '../effects/blood';
 import { ArenaEffects } from '../effects/arena-effects';
@@ -8,19 +8,14 @@ import { loadTerrainArt } from '../environment/terrain-layout';
 import { themeByID } from '../../content/types';
 import type { Catalog } from '../../content/types';
 import { currentContent } from '../../content/runtime';
-import { terrain } from '../environment/terrain';
 import type { TerrainArt } from '../environment/terrain';
 // Babylon presentation consumes an arena and visual data, without practice lifecycle state.
-import { Engine } from '@babylonjs/core/Engines/engine';
-import { Scene } from '@babylonjs/core/scene';
+import type { Engine } from '@babylonjs/core/Engines/engine';
+import type { Scene } from '@babylonjs/core/scene';
 import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera';
-import { HemisphericLight } from '@babylonjs/core/Lights/hemisphericLight';
-import { DirectionalLight } from '@babylonjs/core/Lights/directionalLight';
-import { ShadowGenerator } from '@babylonjs/core/Lights/Shadows/shadowGenerator';
-import '@babylonjs/core/Lights/Shadows/shadowGeneratorSceneComponent';
+import { buildArena, buildTerrain, createArenaEngine, createArenaScene } from './environment';
 import { VisualKit } from '../assets/visual-kit';
 import { Vector3, Matrix } from '@babylonjs/core/Maths/math.vector';
-import { Color3, Color4 } from '@babylonjs/core/Maths/math.color';
 import '@babylonjs/core/Culling/ray';
 import { CAMERA, followCamera } from '../camera';
 import { clamp } from '../../core/geometry';
@@ -28,19 +23,7 @@ import type { Vec2, Vec3 } from '../../core/geometry';
 import type { ArenaMap } from '../../maps/types';
 import type { ArenaView, PlayerView, ShotView } from '../view';
 
-export function createArenaEngine(canvas: HTMLCanvasElement): Engine {
-  const engine = new Engine(
-    canvas,
-    true,
-    { stencil: false, preserveDrawingBuffer: false, disableWebGL2Support: false },
-    false,
-  );
-  if (engine.webGLVersion !== 2) {
-    engine.dispose();
-    throw new Error('WebGL 2 is required. Enable graphics acceleration in Chrome and reload.');
-  }
-  return engine;
-}
+export { createArenaEngine } from './environment';
 
 export class ArenaRenderer {
   readonly engine: Engine;
@@ -50,7 +33,6 @@ export class ArenaRenderer {
   readonly decals: FloorDecals | undefined;
   reducedEffects = false;
   private resolutionScale = 1;
-  private shadows: ShadowGenerator;
   private bodies: ArenaActors;
   private effects: ArenaEffects;
   private bloodEffects: BloodEffects;
@@ -72,12 +54,9 @@ export class ArenaRenderer {
     if (engine && engine.webGLVersion !== 2)
       throw new Error('WebGL 2 is required. Enable graphics acceleration in Chrome and reload.');
     this.engine = engine ?? createArenaEngine(canvas);
-    this.scene = new Scene(this.engine);
     const scenario = themeByID(content, arena.theme);
-    this.scene.clearColor = Color4.FromHexString(`${scenario.background}ff`);
-    this.scene.skipPointerMovePicking = true;
-    this.scene.skipPointerDownPicking = true;
-    this.scene.skipPointerUpPicking = true;
+    const { scene, shadows } = createArenaScene(this.engine, arena, scenario);
+    this.scene = scene;
     this.cameraPosition = { x: view.player.x, y: view.player.y };
     this.camera = new FreeCamera(
       'overhead',
@@ -93,31 +72,14 @@ export class ArenaRenderer {
     );
     this.camera.setTarget(new Vector3(this.cameraPosition.x, 0, this.cameraPosition.y));
     this.camera.inputs.clear();
-    const ambient = new HemisphericLight('sky', new Vector3(0, 1, 0), this.scene);
-    ambient.intensity = 0.65;
-    ambient.groundColor = Color3.FromHexString(scenario.groundLight);
-    const sunlight = new DirectionalLight('sun', new Vector3(-0.5, -1, 0.7), this.scene);
-    sunlight.intensity = 0.75;
-    sunlight.position.set(arena.width / 2, 24, arena.height / 2);
-    sunlight.shadowMinZ = 1;
-    sunlight.shadowMaxZ = 80;
-    this.shadows = new ShadowGenerator(1024, sunlight);
-    this.shadows.usePercentageCloserFiltering = true;
-    this.shadows.filteringQuality = ShadowGenerator.QUALITY_LOW;
-    this.shadows.bias = 0.002;
-    this.shadows.normalBias = 0.015;
-    this.shadows.setDarkness(0.22);
     this.kit = new VisualKit(
       this.scene,
-      (mesh) => this.shadows.addShadowCaster(mesh),
+      (mesh) => shadows.addShadowCaster(mesh),
       arena.theme,
       content,
     );
     this.objects = new ArenaObjects(this.scene, this.kit);
-    if (environment) this.buildMap(terrainArt);
-    this.decals = environment
-      ? new FloorDecals(this.scene, arena, content, this.kit.status)
-      : undefined;
+    this.decals = environment ? buildArena(scene, arena, this.kit, terrainArt) : undefined;
     if (environment && !terrainArt && scenario.outdoorWear) {
       this.kit.status['terrain-layouts.json'] = 'loading';
       void loadTerrainArt(arena)
@@ -126,18 +88,7 @@ export class ArenaRenderer {
           if (art) {
             this.scene.getMeshByName('floor')?.dispose();
             this.scene.getMeshByName('terrain-wear')?.dispose();
-            terrain(
-              this.scene,
-              arena.width,
-              {
-                terrain: this.kit.terrain,
-                earth: this.kit.earth,
-                theme: themeByID(this.kit.content, this.arena.theme),
-              },
-              art,
-              arena.height,
-              arena.walls,
-            );
+            buildTerrain(scene, arena, this.kit, art);
           }
           this.kit.status['terrain-layouts.json'] = 'ready';
         })
@@ -145,30 +96,12 @@ export class ArenaRenderer {
           if (!this.scene.isDisposed) this.kit.status['terrain-layouts.json'] = 'failed';
         });
     }
-    this.bodies = new ArenaActors(this.scene, this.kit, (mesh) =>
-      this.shadows.addShadowCaster(mesh),
-    );
+    this.bodies = new ArenaActors(this.scene, this.kit, (mesh) => shadows.addShadowCaster(mesh));
     this.effects = new ArenaEffects(this.scene);
     this.bloodEffects = new BloodEffects(this.scene);
     this.miniContext = minimap.getContext('2d')!;
     this.resize();
     this.render(view, { x: view.player.x, y: view.player.y + 1 }, 0, false);
-  }
-
-  private buildMap(art?: TerrainArt): void {
-    terrain(
-      this.scene,
-      this.arena.width,
-      {
-        terrain: this.kit.terrain,
-        earth: this.kit.earth,
-        theme: themeByID(this.kit.content, this.arena.theme),
-      },
-      art,
-      this.arena.height,
-      this.arena.walls,
-    );
-    for (const [id, wall] of this.arena.walls.entries()) this.kit.wall(wall, id);
   }
 
   appearanceSnapshot() {

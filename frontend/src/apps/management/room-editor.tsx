@@ -1,5 +1,6 @@
 import { createMemo, createSignal, For, onCleanup, Show } from 'solid-js';
 import { MapRotation } from './map-rotation';
+import { createMapPreviews, MapPreview } from './map-preview';
 import { Dialog } from '../../ui/dialog';
 import type { RoomConfig } from '../../contracts/server';
 import { MODES, MODE_NAMES } from '../../contracts/mode';
@@ -14,15 +15,17 @@ export function EditRoom(props: { app: StaffApplication; editor: RoomEditor }) {
   });
   const [error, setError] = createSignal('');
   const [review, setReview] = createSignal(false);
-  const [choosingMaps, setChoosingMaps] = createSignal(false);
+  const previews = createMapPreviews();
+  const [rotationBeforeEdit, setRotationBeforeEdit] = createSignal<string[]>();
+  const choosingMaps = () => rotationBeforeEdit() !== undefined;
   function showMaps(value: boolean) {
-    setChoosingMaps(value);
+    setRotationBeforeEdit(value ? config().rotation : undefined);
     queueMicrotask(() => {
       if (value) document.querySelector('#room-editor .dialog-body')?.scrollTo(0, 0);
       document.getElementById(value ? 'room-editor-title' : 'edit-room-maps')?.focus();
     });
   }
-  // Polling must not remount the catalog cards and reload every preview.
+  // Keep selection and keyboard focus across directory refreshes.
   const maps = createMemo(() => state.rooms?.directory.maps ?? [], undefined, {
     equals: (before, after) =>
       before.length === after.length &&
@@ -31,6 +34,17 @@ export function EditRoom(props: { app: StaffApplication; editor: RoomEditor }) {
         return map.id === next.id && map.name === next.name && map.ctf === next.ctf;
       }),
   });
+  const ctf = createMemo(() => config().mode === 'ctf');
+  const availableMaps = createMemo(() => maps().filter((map) => !ctf() || map.ctf));
+  const mapName = (id: string) => maps().find((map) => map.id === id)?.name ?? id;
+  const invalidMap = () =>
+    config().rotation.some((id) => !availableMaps().some((map) => map.id === id));
+  const rotationError = () =>
+    !config().rotation.length
+      ? 'Choose at least one map.'
+      : invalidMap()
+        ? 'Choose maps compatible with this mode.'
+        : '';
   const rulesChanged = () => roomRulesChanged(props.editor.config, config());
   const restart = () => !!props.editor.id && (props.editor.stopped || rulesChanged());
   const changed = () => rulesChanged() || config().name !== props.editor.config.name;
@@ -46,6 +60,7 @@ export function EditRoom(props: { app: StaffApplication; editor: RoomEditor }) {
   function cancel() {
     if (state.busy) return;
     if (choosingMaps()) {
+      patch({ rotation: rotationBeforeEdit()! });
       showMaps(false);
       return;
     }
@@ -58,11 +73,7 @@ export function EditRoom(props: { app: StaffApplication; editor: RoomEditor }) {
   }
   function submit() {
     const value = { ...config(), name: config().name.trim() };
-    const invalidMap = value.rotation.some(
-      (id) => !maps().some((map) => map.id === id && (value.mode !== 'ctf' || map.ctf)),
-    );
-    const problem =
-      validateRoom(value) || (invalidMap ? 'Choose maps compatible with this mode.' : '');
+    const problem = validateRoom(value) || rotationError();
     if (problem) {
       setError(problem);
       return;
@@ -74,8 +85,7 @@ export function EditRoom(props: { app: StaffApplication; editor: RoomEditor }) {
   const changes = () => {
     const before = props.editor.config;
     const after = config();
-    const names = (ids: string[]) =>
-      ids.map((id) => maps().find((map) => map.id === id)?.name ?? id).join(' → ');
+    const names = (ids: string[]) => ids.map(mapName).join(' → ');
     return [
       ['Name', before.name, after.name],
       ['Mode', before.mode.toUpperCase(), after.mode.toUpperCase()],
@@ -97,6 +107,7 @@ export function EditRoom(props: { app: StaffApplication; editor: RoomEditor }) {
     >
       <form
         id="room-editor"
+        classList={{ 'choosing-maps': choosingMaps() }}
         onSubmit={(event) => {
           event.preventDefault();
           if (choosingMaps()) return;
@@ -106,7 +117,9 @@ export function EditRoom(props: { app: StaffApplication; editor: RoomEditor }) {
       >
         <header class="dialog-heading">
           <div>
-            <p class="eyebrow">{props.editor.id ? props.editor.config.name : 'New room'}</p>
+            <Show when={!choosingMaps()}>
+              <p class="eyebrow">{props.editor.id ? props.editor.config.name : 'New room'}</p>
+            </Show>
             <h2 id="room-editor-title" tabIndex={-1}>
               {choosingMaps()
                 ? 'Map rotation'
@@ -117,13 +130,18 @@ export function EditRoom(props: { app: StaffApplication; editor: RoomEditor }) {
                     : 'Create room'}
             </h2>
           </div>
+          <Show when={choosingMaps()}>
+            <span class="muted">{MODE_NAMES[config().mode]}</span>
+          </Show>
         </header>
         <div class="dialog-body">
           <Show when={choosingMaps()}>
             <MapRotation
-              maps={maps()}
+              maps={availableMaps()}
+              name={mapName}
+              previews={previews}
               rotation={config().rotation}
-              mode={config().mode}
+              ctf={ctf()}
               disabled={state.busy || state.accessBlocked}
               change={(rotation) => patch({ rotation })}
             />
@@ -273,24 +291,28 @@ export function EditRoom(props: { app: StaffApplication; editor: RoomEditor }) {
                       {config().rotation.length}/{MAX_ROTATION_MAPS}
                     </small>
                   </h3>
-                  <p>
-                    {config()
-                      .rotation.map((id) => maps().find((map) => map.id === id)?.name ?? id)
-                      .join(' → ') || 'Choose at least one map.'}
-                  </p>
-                  <Show
-                    when={config().rotation.some(
-                      (id) =>
-                        !maps().some(
-                          (map) => map.id === id && (config().mode !== 'ctf' || map.ctf),
-                        ),
-                    )}
+                  <button
+                    type="button"
+                    id="edit-room-maps"
+                    aria-label="Edit maps"
+                    onClick={() => showMaps(true)}
                   >
-                    <p class="error">Choose maps compatible with this mode.</p>
-                  </Show>
-                  <button type="button" id="edit-room-maps" onClick={() => showMaps(true)}>
-                    Edit maps
+                    <Show when={!choosingMaps() && config().rotation[0]}>
+                      {(id) => (
+                        <MapPreview
+                          previews={previews}
+                          id={id()}
+                          name={mapName(id())}
+                          ctf={ctf()}
+                        />
+                      )}
+                    </Show>
+                    <span>Edit maps</span>
                   </button>
+                  <p>{config().rotation.map(mapName).join(' → ')}</p>
+                  <Show when={rotationError()}>
+                    <p class="error">{rotationError()}</p>
+                  </Show>
                 </section>
               </fieldset>
             </Show>
@@ -327,7 +349,20 @@ export function EditRoom(props: { app: StaffApplication; editor: RoomEditor }) {
               </>
             }
           >
-            <button class="primary" type="button" onClick={() => showMaps(false)}>
+            <Show when={rotationError()}>
+              <span class="error" role="alert">
+                {rotationError()}
+              </span>
+            </Show>
+            <button type="button" disabled={state.busy} onClick={cancel}>
+              Cancel
+            </button>
+            <button
+              class="primary"
+              type="button"
+              disabled={state.busy || state.accessBlocked || !!rotationError()}
+              onClick={() => showMaps(false)}
+            >
               Done
             </button>
           </Show>

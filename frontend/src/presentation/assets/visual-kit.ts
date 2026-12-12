@@ -63,6 +63,7 @@ export class VisualKit {
     private castShadow: (mesh: AbstractMesh) => void,
     readonly theme: MapTheme = 'classic',
     readonly content: Catalog = currentContent(),
+    models?: readonly string[],
   ) {
     this.flash = this.surface('muzzle', 'muzzle-flash.png');
     this.flash.disableLighting = true;
@@ -76,7 +77,7 @@ export class VisualKit {
     this.flash.alpha = 0.99;
     this.flash.backFaceCulling = false;
     this.flash.disableDepthWrite = true;
-    this.models = new ModelAssets(scene, `${BASE}models/`, this.status);
+    this.models = new ModelAssets(scene, `${BASE}models/`, this.status, undefined, models);
   }
 
   private texture(file: string, unavailable: () => void): Texture {
