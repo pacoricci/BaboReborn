@@ -1,7 +1,7 @@
 [
   {
     "type": "delivery",
-    "version": 1,
+    "version": 2,
     "connection": "protocol-fixture",
     "sequence": 1,
     "generation": 1,
@@ -76,7 +76,7 @@
         "items": [],
         "projectiles": [],
         "type": "snapshot",
-        "version": 1,
+        "version": 2,
         "tick": 0,
         "players": [
           {
@@ -149,12 +149,12 @@
       "tick": 0,
       "tickHz": 120,
       "type": "welcome",
-      "version": 1
+      "version": 2
     }
   },
   {
     "type": "delivery",
-    "version": 1,
+    "version": 2,
     "connection": "protocol-fixture",
     "sequence": 2,
     "generation": 1,
@@ -164,15 +164,15 @@
     "body": {
       "action": "permissions_changed",
       "type": "administration",
-      "version": 1
+      "version": 2
     }
   },
   {
-    "protobuf": "CghkZWxpdmVyeRABGhBwcm90b2NvbC1maXh0dXJlIAMoATABOCJCBXN0YXRlSsAECCIQAzIIc25hcHNob3Q4AUAEGicIARIHcGxheWluZxgAIAAyBAgAEAA6EAoOCAESBG5vbmUYACAAKAAimQEIAREAAAAAAABZQBoFYWxpdmUgASgAMkkIgIACEKD/ARjQFyE0MzMzMzOzPyozCgNzbWcSBmtuaXZlcxgAIQAAAAAAAAAAKZqZmZmZmZk/MQAAAAAAAAAAOQAAAAAAAAAAOgRub25lQghQbGF5ZXIgMUomCglnZW9tZXRyaWMSByMyMzVjY2USByMxNjJjNjESByNlOGVlZjUingEIAhEAAAAAAAAAABoJc3BlY3RhdG9yIAAoADJKCICAAhCAgAIYgIABIQAAAAAAAPA/KjMKA3NtZxIGa25pdmVzGAAhAAAAAAAAAAApAAAAAAAA8D8xAAAAAAAAAAA5AAAAAAAAAAA6BG5vbmVCCFBsYXllciAySiYKCWdlb21ldHJpYxIHIzIzNWNjZRIHIzE2MmM2MRIHI2U4ZWVmNSrFAQgBErYBCQAAAAAAABBAEee0gU4b6A9AGWbGU+sJPXy8IZqZmZmZmdm/KW3AqrTTjtI/MTQzMzMzM7M/Of///////w1AQnUJAAAAAAAA8D8QABkAAAAAAAAAACEAAAAAAAAAACmamZmZmZmZPzEAAAAAAAAcQDgAQQAAAAAAAAAASgBQAFgAYgNzbWdqBmtuaXZlc3ACeAGAAQCJAQAAAAAAAAAAkQEAAAAAAAAAAJkBAAAAAAAAAACiAQAYASAAKI6O/oUL"
+    "binary": "CghkZWxpdmVyeRACGhBwcm90b2NvbC1maXh0dXJlIAMoATABOCJCBXN0YXRlSsAECCIQAzIIc25hcHNob3Q4AkAEGicIARIHcGxheWluZxgAIAAyBAgAEAA6EAoOCAESBG5vbmUYACAAKAAimQEIAREAAAAAAABZQBoFYWxpdmUgASgAMkkIgIACEKD/ARjQFyE0MzMzMzOzPyozCgNzbWcSBmtuaXZlcxgAIQAAAAAAAAAAKZqZmZmZmZk/MQAAAAAAAAAAOQAAAAAAAAAAOgRub25lQghQbGF5ZXIgMUomCglnZW9tZXRyaWMSByMyMzVjY2USByMxNjJjNjESByNlOGVlZjUingEIAhEAAAAAAAAAABoJc3BlY3RhdG9yIAAoADJKCICAAhCAgAIYgIABIQAAAAAAAPA/KjMKA3NtZxIGa25pdmVzGAAhAAAAAAAAAAApAAAAAAAA8D8xAAAAAAAAAAA5AAAAAAAAAAA6BG5vbmVCCFBsYXllciAySiYKCWdlb21ldHJpYxIHIzIzNWNjZRIHIzE2MmM2MRIHI2U4ZWVmNSrFAQgBErYBCQAAAAAAABBAEee0gU4b6A9AGWbGU+sJPXy8IZqZmZmZmdm/KW3AqrTTjtI/MTQzMzMzM7M/Of///////w1AQnUJAAAAAAAA8D8QABkAAAAAAAAAACEAAAAAAAAAACmamZmZmZmZPzEAAAAAAAAcQDgAQQAAAAAAAAAASgBQAFgAYgNzbWdqBmtuaXZlc3ACeAGAAQCJAQAAAAAAAAAAkQEAAAAAAAAAAJkBAAAAAAAAAACiAQAYASAAKI6O/oUL"
   },
   {
     "type": "delivery",
-    "version": 1,
+    "version": 2,
     "connection": "protocol-fixture",
     "sequence": 4,
     "generation": 1,
@@ -184,121 +184,18 @@
       "receivedAtMs": 34,
       "tick": 4,
       "type": "pong",
-      "version": 1
+      "version": 2
     }
   },
   {
-    "type": "delivery",
-    "version": 1,
-    "connection": "protocol-fixture",
-    "sequence": 5,
-    "generation": 1,
-    "eventThrough": 3,
-    "sentAtMs": 34,
-    "kind": "events",
-    "body": {
-      "type": "events",
-      "version": 1,
-      "tick": 4,
-      "after": 1,
-      "through": 3,
-      "events": [
-        {
-          "occurredAtMs": 0,
-          "id": 2,
-          "tick": 0,
-          "round": 1,
-          "kind": "activity",
-          "ownerId": 0,
-          "life": 0,
-          "position": {
-            "x": 0,
-            "y": 0,
-            "z": 0
-          },
-          "activity": {
-            "occurredAtMs": 0,
-            "id": 2,
-            "tick": 0,
-            "round": 1,
-            "kind": "connected",
-            "actor": {
-              "id": 2,
-              "nickname": "Player 2",
-              "team": "none"
-            }
-          }
-        },
-        {
-          "occurredAtMs": 0,
-          "id": 3,
-          "tick": 0,
-          "round": 1,
-          "kind": "signal",
-          "ownerId": 1,
-          "life": 1,
-          "position": {
-            "x": 4,
-            "y": 4,
-            "z": 0.25
-          },
-          "signal": "spawn"
-        }
-      ],
-      "cues": []
-    }
+    "binary": "AAIAEHByb3RvY29sLWZpeHR1cmUFAQMiBAECAAIAAQhhY3Rpdml0eQAAAAAAAAAAAAAAAAAAAAB0eyJvY2N1cnJlZEF0TXMiOjAsImlkIjoyLCJ0aWNrIjowLCJyb3VuZCI6MSwia2luZCI6ImNvbm5lY3RlZCIsImFjdG9yIjp7ImlkIjoyLCJuaWNrbmFtZSI6IlBsYXllciAyIiwidGVhbSI6Im5vbmUifX0AAwABBnNpZ25hbAEBBwAAAAAAABBAAAAAAAAAEEAAAAAAAADQPwAABXNwYXduAAAAAAAAAAAAAAA="
+  },
+  {
+    "binary": "AAIBEHByb3RvY29sLWZpeHR1cmUGAQMiBAMBIgEBAQRzaG90AQEHH4XrMQWpEEDsUbgebJcRQFK4HoVf1M8/AgADc21nAAcCJH/l3uH0P7/9q/8ThWBAtSoUlLQbD0AA"
   },
   {
     "type": "delivery",
-    "version": 1,
-    "connection": "protocol-fixture",
-    "sequence": 6,
-    "generation": 1,
-    "eventThrough": 3,
-    "sentAtMs": 34,
-    "kind": "cues",
-    "body": {
-      "type": "events",
-      "version": 1,
-      "tick": 4,
-      "after": 3,
-      "through": 3,
-      "events": [],
-      "cues": [
-        {
-          "occurredAtMs": 34,
-          "id": 1,
-          "tick": 1,
-          "round": 1,
-          "kind": "shot",
-          "ownerId": 1,
-          "life": 1,
-          "position": {
-            "x": 4.165058879852295,
-            "y": 4.39787338256836,
-            "z": 0.2486686134338379
-          },
-          "shot": {
-            "kind": "smg",
-            "from": {
-              "x": 4.165058879852295,
-              "y": 4.39787338256836,
-              "z": 0.2486686134338379
-            },
-            "to": {
-              "x": 1.3051442112648606,
-              "y": 132.1586912497714,
-              "z": 3.8885280197767664
-            },
-            "killed": false
-          }
-        }
-      ]
-    }
-  },
-  {
-    "type": "delivery",
-    "version": 1,
+    "version": 2,
     "connection": "protocol-fixture",
     "sequence": 7,
     "generation": 2,
@@ -393,7 +290,7 @@
         "items": [],
         "projectiles": [],
         "type": "snapshot",
-        "version": 1,
+        "version": 2,
         "tick": 4,
         "players": [
           {
@@ -494,50 +391,18 @@
       "tick": 4,
       "tickHz": 120,
       "type": "resync",
-      "version": 1
+      "version": 2
     }
   },
   {
-    "protobuf": "CghkZWxpdmVyeRABGhBwcm90b2NvbC1maXh0dXJlIAgoAjADOERCBXN0YXRlSrsDCEQQBDIIc25hcHNob3Q4AUAIGhQIARIMaW50ZXJtaXNzaW9uGAAgGCJhCAERAAAAAAAAWUAaBWFsaXZlIAEoADJJCICAAhDA/gEYzDkhWFVVVVVVpT8qMwoDc21nEgZrbml2ZXMYACEAAAAAAAAAACnd3d3d3d2tPzEAAAAAAAAAADkAAAAAAAAAACJmCAIRAAAAAAAAAAAaCXNwZWN0YXRvciAAKAAySgiAgAIQgIACGICAASEAAAAAAADwPyozCgNzbWcSBmtuaXZlcxgAIQAAAAAAAAAAKQAAAAAAAPA/MQAAAAAAAAAAOQAAAAAAAAAAKsUBCAEStgEJAAAAAAAAEEARz2kDnTbQD0AZmtk38lvTcrwhEhERERER0b8p7+Y1yxGe5j8xWFVVVVVVpT85U1VVVVVVC0BCdQkAAAAAAADwPxAAGQAAAAAAAAAAIQAAAAAAAAAAKd3d3d3d3a0/MQAAAAAAABxAOABBAAAAAAAAAABKAFAAWABiA3NtZ2oGa25pdmVzcAJ4AYABAIkBAAAAAAAAAACRAQAAAAAAAAAAmQEAAAAAAAAAAKIBABgBIAAojo7+hQs="
+    "binary": "CghkZWxpdmVyeRACGhBwcm90b2NvbC1maXh0dXJlIAgoAjADOERCBXN0YXRlSrsDCEQQBDIIc25hcHNob3Q4AkAIGhQIARIMaW50ZXJtaXNzaW9uGAAgGCJhCAERAAAAAAAAWUAaBWFsaXZlIAEoADJJCICAAhDA/gEYzDkhWFVVVVVVpT8qMwoDc21nEgZrbml2ZXMYACEAAAAAAAAAACnd3d3d3d2tPzEAAAAAAAAAADkAAAAAAAAAACJmCAIRAAAAAAAAAAAaCXNwZWN0YXRvciAAKAAySgiAgAIQgIACGICAASEAAAAAAADwPyozCgNzbWcSBmtuaXZlcxgAIQAAAAAAAAAAKQAAAAAAAPA/MQAAAAAAAAAAOQAAAAAAAAAAKsUBCAEStgEJAAAAAAAAEEARz2kDnTbQD0AZmtk38lvTcrwhEhERERER0b8p7+Y1yxGe5j8xWFVVVVVVpT85U1VVVVVVC0BCdQkAAAAAAADwPxAAGQAAAAAAAAAAIQAAAAAAAAAAKd3d3d3d3a0/MQAAAAAAABxAOABBAAAAAAAAAABKAFAAWABiA3NtZ2oGa25pdmVzcAJ4AYABAIkBAAAAAAAAAACRAQAAAAAAAAAAmQEAAAAAAAAAAKIBABgBIAAojo7+hQs="
+  },
+  {
+    "binary": "AAIAEHByb3RvY29sLWZpeHR1cmUJAgRECAMBRAQIAQVwaGFzZQAAAAAAAAxpbnRlcm1pc3Npb24AAAAAAAAAAAAA"
   },
   {
     "type": "delivery",
-    "version": 1,
-    "connection": "protocol-fixture",
-    "sequence": 9,
-    "generation": 2,
-    "eventThrough": 4,
-    "sentAtMs": 68,
-    "kind": "events",
-    "body": {
-      "type": "events",
-      "version": 1,
-      "tick": 8,
-      "after": 3,
-      "through": 4,
-      "events": [
-        {
-          "occurredAtMs": 68,
-          "id": 4,
-          "tick": 8,
-          "round": 1,
-          "kind": "phase",
-          "ownerId": 0,
-          "life": 0,
-          "position": {
-            "x": 0,
-            "y": 0,
-            "z": 0
-          },
-          "phase": "intermission"
-        }
-      ],
-      "cues": []
-    }
-  },
-  {
-    "type": "delivery",
-    "version": 1,
+    "version": 2,
     "connection": "protocol-fixture",
     "sequence": 10,
     "generation": 3,
@@ -607,7 +472,7 @@
         "items": [],
         "projectiles": [],
         "type": "snapshot",
-        "version": 1,
+        "version": 2,
         "tick": 12,
         "players": [
           {
@@ -708,42 +573,10 @@
       "tick": 12,
       "tickHz": 120,
       "type": "map",
-      "version": 1
+      "version": 2
     }
   },
   {
-    "type": "delivery",
-    "version": 1,
-    "connection": "protocol-fixture",
-    "sequence": 11,
-    "generation": 3,
-    "eventThrough": 5,
-    "sentAtMs": 102,
-    "kind": "events",
-    "body": {
-      "type": "events",
-      "version": 1,
-      "tick": 12,
-      "after": 4,
-      "through": 5,
-      "events": [
-        {
-          "occurredAtMs": 102,
-          "id": 5,
-          "tick": 12,
-          "round": 2,
-          "kind": "phase",
-          "ownerId": 0,
-          "life": 0,
-          "position": {
-            "x": 0,
-            "y": 0,
-            "z": 0
-          },
-          "phase": "playing"
-        }
-      ],
-      "cues": []
-    }
+    "binary": "AAIAEHByb3RvY29sLWZpeHR1cmULAwVmDAQBZgUMAgVwaGFzZQAAAAAAAAdwbGF5aW5nAAAAAAAAAAAAAA=="
   }
 ]

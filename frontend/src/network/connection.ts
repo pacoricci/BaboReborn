@@ -2,7 +2,8 @@ import { authentication, onProof, watchAccount } from './identity';
 // Browser WebSocket adapter. The application owns session transitions and presentation.
 import { CLOSE, CLOSE_REASON, PROTOCOL } from '../contracts/session';
 import type { ClientMessage, Delivery, Receipt, AuthorityTime } from '../contracts/session';
-import { parseDelivery } from './protocol';
+import { createDeliveryParser } from './protocol';
+import { encodeInput, encodeReceipt } from './upload';
 import { AuthorityClock } from './clock';
 import { payloadBytes } from './payload';
 import {
@@ -76,6 +77,7 @@ export class Connection {
     }, PROOF_RENEWAL_INTERVAL_MS);
     this.heartbeat = setInterval(() => this.probe(), PROBE_INTERVAL_MS);
     this.receiptTimer = setInterval(() => this.flush(), RECEIPT_FLUSH_MS);
+    const parseDelivery = createDeliveryParser();
     this.socket.addEventListener('message', (event) => {
       try {
         const now = performance.now();
@@ -132,7 +134,9 @@ export class Connection {
     return !this.stopped && this.authenticated && this.socket.readyState === WebSocket.OPEN;
   }
   private write(message: object): void {
-    const data = JSON.stringify({ ...message, version: PROTOCOL });
+    this.transmit(JSON.stringify({ ...message, version: PROTOCOL }));
+  }
+  private transmit(data: string | Uint8Array<ArrayBuffer>): void {
     if (this.handlers.diagnosticsEnabled?.()) this.payloadBytesOut += payloadBytes(data);
     this.socket.send(data);
   }
@@ -163,7 +167,7 @@ export class Connection {
   private flush(): void {
     if (!this.available()) return;
     if (this.receipt) {
-      this.write({ type: 'receipt', receipt: this.receipt });
+      this.transmit(encodeReceipt(this.receipt));
       if (this.handlers.diagnosticsEnabled?.())
         this.handlers.diagnostic?.('receipt', performance.now(), {
           ...this.receipt,
@@ -196,7 +200,9 @@ export class Connection {
     }
     if (!this.available()) return;
     this.flush();
-    if (this.generation) this.write({ ...message, generation: this.generation });
+    if (!this.generation) return;
+    if (message.type === 'input') this.transmit(encodeInput(message.inputs, this.generation));
+    else this.write({ ...message, generation: this.generation });
   }
   private stop(): void {
     if (this.stopped) return;

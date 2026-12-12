@@ -160,14 +160,10 @@ func measureReplication(t *testing.T, scenario string, peers int, compressed boo
 					break
 				}
 				before := total.Load()
-				kind := websocket.MessageText
-				if packet.Kind == replication.State {
-					kind = websocket.MessageBinary
-					if observeState != nil {
-						observeState(packet.Data)
-					}
+				if packet.Kind == replication.State && observeState != nil {
+					observeState(packet.Data)
 				}
-				if err = servers[i].Write(ctx, kind, packet.Data); err != nil {
+				if err = servers[i].Write(ctx, deliveryMessageType(packet.Kind), packet.Data); err != nil {
 					t.Fatal(err)
 				}
 				_, received, err := clients[i].Read(ctx)

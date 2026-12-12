@@ -3,6 +3,9 @@ package transport
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"math"
+	"slices"
 	"sync"
 
 	"github.com/coder/websocket"
@@ -10,6 +13,7 @@ import (
 
 	"baboreborn/backend/gameconfig"
 	"baboreborn/backend/internal/testwire"
+	"baboreborn/backend/server/match"
 	"baboreborn/backend/server/replication"
 	"baboreborn/backend/server/wire"
 )
@@ -88,21 +92,9 @@ func readMessage(ctx context.Context, c *websocket.Conn, value any) error {
 			client.mu.Unlock()
 			return err
 		}
-		var presence struct{ Players []struct{ Team *string } }
-		if err := json.Unmarshal(f.Body, &presence); err != nil {
+		if err := restoreTestPlayers(f.Body, before, &next); err != nil {
 			client.mu.Unlock()
 			return err
-		}
-		for i := range next.Players {
-			if presence.Players[i].Team != nil {
-				continue
-			}
-			for _, old := range before.Players {
-				if old.ID == next.Players[i].ID {
-					next.Players[i].Team, next.Players[i].Nickname, next.Players[i].Appearance = old.Team, old.Nickname, old.Appearance
-					break
-				}
-			}
 		}
 		client.state = next
 	}
@@ -180,4 +172,59 @@ func restoreTestEntities[T any](raw json.RawMessage, before []T, id func(T) int)
 		}
 	}
 	return out, nil
+}
+
+// Independent reader for real socket tests. The browser contract tests also
+// verify the full local replay checkpoint, which these tests do not consume.
+func restoreTestPlayers(body []byte, before wire.Snapshot, next *wire.Snapshot) error {
+	var patch struct {
+		PlayerBaseTick *int
+		PoseDelta      []int
+		Players        []json.RawMessage
+	}
+	if err := json.Unmarshal(body, &patch); err != nil {
+		return err
+	}
+	if patch.PlayerBaseTick == nil {
+		for i, player := range next.Players {
+			if player.Team != "" {
+				continue
+			}
+			for _, old := range before.Players {
+				if old.ID == player.ID {
+					next.Players[i].Team, next.Players[i].Nickname, next.Players[i].Appearance = old.Team, old.Nickname, old.Appearance
+					break
+				}
+			}
+		}
+		return nil
+	}
+	if before.Tick != *patch.PlayerBaseTick || next.Tick-before.Tick != match.SnapshotEvery || len(patch.PoseDelta) != 3*len(before.Players) {
+		return fmt.Errorf("inconsistent player delta")
+	}
+	players := slices.Clone(before.Players)
+	for i, player := range players {
+		state := &players[i].State
+		state.X += float64(patch.PoseDelta[i*3]) / 4096
+		state.Y += float64(patch.PoseDelta[i*3+1]) / 4096
+		angle := int(math.Round(state.Angle*65536/(2*math.Pi))) + patch.PoseDelta[i*3+2]
+		state.Angle = float64(int16(angle)) * (2 * math.Pi / 65536)
+		if player.Status == "alive" {
+			for range match.SnapshotEvery {
+				state.Cooldown = math.Max(0, state.Cooldown-gameconfig.TickSeconds)
+				state.Equipment.SinceShot += gameconfig.TickSeconds
+				state.Equipment.MeleeDelay = math.Max(0, state.Equipment.MeleeDelay-gameconfig.TickSeconds)
+				state.Equipment.Protection = math.Max(0, state.Equipment.Protection-gameconfig.TickSeconds)
+			}
+		}
+		for j, override := range next.Players {
+			if player.ID == override.ID {
+				if err := json.Unmarshal(patch.Players[j], &players[i]); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	next.Players = players
+	return nil
 }

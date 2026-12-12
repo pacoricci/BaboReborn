@@ -85,12 +85,40 @@ func (e *protoEncoder) remoteequipment(v RemoteEquipment) *pb.RemoteEquipment {
 	return p
 }
 func (e *protoEncoder) local(v LocalCheckpoint) *pb.Local {
+	return e.checkpoint(v, LocalCheckpoint{}, true)
+}
+
+// EncodeLocalDelta reuses the current roster's unquantized cooldown and
+// equipment fields. Every other omission must be bit-identical to the prior
+// checkpoint. Identity and input progress remain explicit.
+func EncodeLocalDelta(v, previous LocalCheckpoint) ([]byte, error) {
+	if v.ID != previous.ID {
+		return nil, fmt.Errorf("local checkpoint changed owner")
+	}
+	e := &protoEncoder{}
+	return e.marshal(e.checkpoint(v, previous, false))
+}
+
+func setField[T comparable](full bool, value, previous T, set func(T)) {
+	if full || value != previous {
+		set(value)
+	}
+}
+
+func (e *protoEncoder) setDouble(full bool, value, previous float64, set func(float64)) {
+	e.number(value)
+	if full || math.Float64bits(value) != math.Float64bits(previous) {
+		set(value)
+	}
+}
+
+func (e *protoEncoder) checkpoint(v, before LocalCheckpoint, full bool) *pb.Local {
 	p := new(pb.Local)
 	p.SetId(uint64(v.ID))
-	p.SetState(e.state(v.State))
+	p.SetState(e.state(&v.State, &before.State, full))
 	p.SetAck(uint64(v.Ack))
-	p.SetDiedTick(int64(v.DiedTick))
-	p.SetSeed(uint32(v.Seed))
+	setField(full, int64(v.DiedTick), int64(before.DiedTick), p.SetDiedTick)
+	setField(full, v.Seed, before.Seed, p.SetSeed)
 	return p
 }
 func EncodeLocal(v LocalCheckpoint) ([]byte, error) {
@@ -98,40 +126,44 @@ func EncodeLocal(v LocalCheckpoint) ([]byte, error) {
 	p := e.local(v)
 	return e.marshal(p)
 }
-func (e *protoEncoder) state(v core.Player) *pb.State {
+func (e *protoEncoder) state(v, before *core.Player, full bool) *pb.State {
 	p := new(pb.State)
-	p.SetX(e.number(v.X))
-	p.SetY(e.number(v.Y))
-	p.SetVx(e.number(v.VX))
-	p.SetVy(e.number(v.VY))
-	p.SetAngle(e.number(v.Angle))
-	p.SetCooldown(e.number(v.Cooldown))
-	p.SetSpread(e.number(v.Spread))
-	p.SetEquipment(e.equipment(v.Equipment))
+	e.setDouble(full, v.X, before.X, p.SetX)
+	e.setDouble(full, v.Y, before.Y, p.SetY)
+	e.setDouble(full, v.VX, before.VX, p.SetVx)
+	e.setDouble(full, v.VY, before.VY, p.SetVy)
+	e.setDouble(full, v.Angle, before.Angle, p.SetAngle)
+	if full {
+		p.SetCooldown(e.number(v.Cooldown))
+	}
+	e.setDouble(full, v.Spread, before.Spread, p.SetSpread)
+	p.SetEquipment(e.equipment(&v.Equipment, &before.Equipment, full))
 	return p
 }
-func (e *protoEncoder) equipment(v core.Equipment) *pb.Equipment {
+func (e *protoEncoder) equipment(v, before *core.Equipment, full bool) *pb.Equipment {
 	p := new(pb.Equipment)
-	p.SetHeat(e.number(v.Heat))
-	p.SetOverheated(v.Overheated)
-	p.SetCharge(e.number(v.Charge))
-	p.SetFireTime(e.number(v.FireTime))
-	p.SetSinceShot(e.number(v.SinceShot))
-	p.SetScopeHeight(e.number(v.ScopeHeight))
-	p.SetRocketActive(v.RocketActive)
-	p.SetRocketAge(e.number(v.RocketAge))
-	p.SetPrimaryAction(v.PrimaryAction)
-	p.SetBarrel(uint32(v.Barrel))
-	p.SetSecondaryActivated(v.SecondaryActivated)
-	p.SetPrimary(v.Primary)
-	p.SetSecondary(v.Secondary)
-	p.SetGrenades(uint32(v.Grenades))
-	p.SetMolotovs(uint32(v.Molotovs))
-	p.SetShells(uint32(v.Shells))
-	p.SetMeleeDelay(e.number(v.MeleeDelay))
-	p.SetThrowDelay(e.number(v.ThrowDelay))
-	p.SetProtection(e.number(v.Protection))
-	p.SetAction(v.Action)
+	e.setDouble(full, v.Heat, before.Heat, p.SetHeat)
+	setField(full, v.Overheated, before.Overheated, p.SetOverheated)
+	e.setDouble(full, v.FireTime, before.FireTime, p.SetFireTime)
+	e.setDouble(full, v.ScopeHeight, before.ScopeHeight, p.SetScopeHeight)
+	setField(full, v.RocketActive, before.RocketActive, p.SetRocketActive)
+	e.setDouble(full, v.RocketAge, before.RocketAge, p.SetRocketAge)
+	setField(full, v.PrimaryAction, before.PrimaryAction, p.SetPrimaryAction)
+	setField(full, uint32(v.Barrel), uint32(before.Barrel), p.SetBarrel)
+	setField(full, v.SecondaryActivated, before.SecondaryActivated, p.SetSecondaryActivated)
+	setField(full, uint32(v.Grenades), uint32(before.Grenades), p.SetGrenades)
+	setField(full, uint32(v.Molotovs), uint32(before.Molotovs), p.SetMolotovs)
+	e.setDouble(full, v.ThrowDelay, before.ThrowDelay, p.SetThrowDelay)
+	setField(full, v.Action, before.Action, p.SetAction)
+	if full {
+		p.SetPrimary(v.Primary)
+		p.SetSecondary(v.Secondary)
+		p.SetShells(uint32(v.Shells))
+		p.SetCharge(e.number(v.Charge))
+		p.SetSinceShot(e.number(v.SinceShot))
+		p.SetProtection(e.number(v.Protection))
+		p.SetMeleeDelay(e.number(v.MeleeDelay))
+	}
 	return p
 }
 func (e *protoEncoder) rules(v MatchRules) *pb.Rules {

@@ -157,6 +157,13 @@ func (s *Server) rejection(err error) (websocket.StatusCode, string) {
 	return websocket.StatusPolicyViolation, err.Error()
 }
 
+func deliveryMessageType(kind replication.Kind) websocket.MessageType {
+	if kind == replication.State || kind == replication.Events || kind == replication.Cues {
+		return websocket.MessageBinary
+	}
+	return websocket.MessageText
+}
+
 // runWriter sends deliveries selected by the room owner until the peer ends.
 func (s *Server) runWriter(ctx context.Context, p *peer) {
 	defer func() {
@@ -178,11 +185,7 @@ func (s *Server) runWriter(ctx context.Context, p *peer) {
 		Write: func(c context.Context, data []byte) error {
 			started := time.Now()
 			s.trace.record(p.connection, started, traceSample{Kind: "write_start", Sequence: writing.Sequence, Generation: writing.Generation, Bytes: len(data)})
-			kind := websocket.MessageText
-			if writingKind == replication.State {
-				kind = websocket.MessageBinary
-			}
-			err := p.conn.Write(c, kind, data)
+			err := p.conn.Write(c, deliveryMessageType(writingKind), data)
 			s.trace.record(p.connection, time.Now(), traceSample{Kind: "write_end", Sequence: writing.Sequence, Generation: writing.Generation, DurationMS: float64(time.Since(started).Nanoseconds()) / 1e6, Failed: err != nil})
 			if err == nil {
 				s.mu.Lock()
@@ -216,12 +219,17 @@ func (s *Server) readMessages(ctx context.Context, r *http.Request, p *peer, adm
 			p.messages = 0
 		}
 		p.messages++
-		msg, err := decodeMessage(data)
+		var msg Message
+		if kind == websocket.MessageBinary {
+			msg, err = decodeUpload(data)
+		} else {
+			msg, err = decodeMessage(data)
+		}
 		var auth Authentication
 		// Only renewal frames carry credentials. Ordinary inputs and receipts
 		// take the strict gameplay decoder once.
-		if (err != nil || msg.Type == "authenticate") && json.Unmarshal(data, &auth) == nil && auth.Type == "authenticate" {
-			if kind != websocket.MessageText || p.messages > 240 || auth.Version != gameconfig.ProtocolVersion || auth.Proof == "" || auth.Guest != "" || s.admit == nil {
+		if kind == websocket.MessageText && (err != nil || msg.Type == "authenticate") && json.Unmarshal(data, &auth) == nil && auth.Type == "authenticate" {
+			if p.messages > 240 || auth.Version != gameconfig.ProtocolVersion || auth.Proof == "" || auth.Guest != "" || s.admit == nil {
 				return
 			}
 			if !s.renew(ctx, r, p, admitted, auth.Proof) {
@@ -229,7 +237,7 @@ func (s *Server) readMessages(ctx context.Context, r *http.Request, p *peer, adm
 			}
 			continue
 		}
-		if kind != websocket.MessageText || p.messages > 240 || err != nil || msg.Version != gameconfig.ProtocolVersion {
+		if p.messages > 240 || err != nil || msg.Version != gameconfig.ProtocolVersion {
 			s.mu.Lock()
 			s.stats.Rejected++
 			s.mu.Unlock()
@@ -262,7 +270,7 @@ func (s *Server) renew(ctx context.Context, r *http.Request, p *peer, admitted I
 	return err == nil
 }
 
-// Player messages are exactly one JSON object with known fields.
+// Text messages are exactly one JSON object with known fields.
 func decodeMessage(data []byte) (Message, error) {
 	var msg Message
 	dec := json.NewDecoder(bytes.NewReader(data))

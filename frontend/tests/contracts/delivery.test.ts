@@ -2,13 +2,87 @@ import { encodeDelivery } from '../support/encoding';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { parseDelivery, parseServerMessage } from '../../src/network/protocol';
+import {
+  createDeliveryParser,
+  parseDelivery,
+  parseServerMessage,
+} from '../../src/network/protocol';
 import { AuthorityClock } from '../../src/network/clock';
+import { decodeAngle } from '../../src/network/precision';
+import { TICK_SECONDS } from '../../src/core/timing';
 import { OnlineLifecycle } from '../../src/apps/match/lifecycle';
 import { OnlineSession } from '../../src/apps/match/session';
 import { PROTOCOL } from '../../src/contracts/session';
 import type { Delivery, Receipt } from '../../src/contracts/session';
 import { welcome, own, snap, batch, eventHeader } from '../support/online';
+
+void test('player deltas require the preceding binary state on the same socket', () => {
+  const parse = createDeliveryParser();
+  const envelope = {
+    type: 'delivery',
+    version: PROTOCOL,
+    connection: 'players',
+    sequence: 1,
+    generation: 1,
+    eventThrough: 0,
+    sentAtMs: 200,
+    kind: 'state',
+  };
+  const initial = { ...snap(4), items: undefined, projectiles: undefined };
+  initial.players[0]!.state.angle = decodeAngle(65535);
+  const full = encodeDelivery({ ...envelope, body: initial });
+  const delta = {
+    ...initial,
+    tick: 8,
+    playerBaseTick: 4,
+    poseDelta: [1, -2, 2],
+    players: [],
+    local: { id: 1, ack: 3, state: { equipment: {} } },
+  };
+  const encode = (patch: object = {}, sequence = 2) =>
+    encodeDelivery({ ...envelope, sequence, body: { ...delta, ...patch } });
+  const first = parse(full);
+  assert.ok(first.kind === 'state');
+  const original = structuredClone(first.body);
+  assert.throws(() => createDeliveryParser()(encode()));
+  for (const patch of [
+    { playerBaseTick: 3 },
+    { tick: 12 },
+    { match: { ...initial.match, round: 2 } },
+    { poseDelta: [1, 2] },
+    { poseDelta: [0, 0, 32768] },
+    { players: [{ id: 2, hp: 0 }] },
+    { players: [{ id: 1, team: 'blue' }] },
+    { players: [{ id: 1, state: { x: 0 } }] },
+    { local: null },
+  ])
+    assert.throws(() => parse(encode(patch)));
+
+  const next = parse(encode());
+  assert.ok(next.kind === 'state');
+  const state = next.body.players[0]!.state;
+  assert.equal(state.x, 4 + 1 / 4096);
+  assert.equal(state.y, 4 - 2 / 4096);
+  assert.equal(state.angle, decodeAngle(1));
+  let sinceShot = initial.players[0]!.state.equipment.sinceShot;
+  for (let i = 0; i < 4; i++) sinceShot += TICK_SECONDS;
+  assert.equal(state.equipment.sinceShot, sinceShot);
+  assert.equal(next.body.local!.state.equipment.sinceShot, sinceShot);
+  assert.equal(next.body.local!.state.x, 4);
+  assert.deepEqual(first.body, original);
+  parse(full); // An old full state must not rewind the delta base.
+  parse(encode({ tick: 12, playerBaseTick: 8 }, 3));
+  parse(
+    encodeDelivery({
+      ...envelope,
+      sequence: 4,
+      generation: 2,
+      kind: 'installation',
+      body: { ...welcome, tick: 12, state: snap(12) },
+    }),
+  );
+  assert.throws(() => parse(encode({ tick: 16, playerBaseTick: 12 }, 5)));
+});
 
 void test('delivery validation binds installation to its checkpoint and bounds frame size', () => {
   const frame = {
@@ -167,15 +241,11 @@ void test('Go delivery fixture passes the browser lifecycle and produces exact p
     ),
   );
   assert.ok(Array.isArray(raw));
+  const parse = createDeliveryParser();
   const frames = raw.map((value: unknown) => {
-    if (
-      value &&
-      typeof value === 'object' &&
-      'protobuf' in value &&
-      typeof value.protobuf === 'string'
-    )
-      return parseDelivery(Buffer.from(value.protobuf, 'base64'));
-    return parseDelivery(JSON.stringify(value));
+    if (value && typeof value === 'object' && 'binary' in value && typeof value.binary === 'string')
+      return parse(Buffer.from(value.binary, 'base64'));
+    return parse(JSON.stringify(value));
   });
   for (const frame of frames) {
     if (frame.kind === 'state') assert.equal('activities' in frame.body, false);

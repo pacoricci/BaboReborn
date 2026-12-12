@@ -15,6 +15,8 @@ const { values } = parseArgs({
     summarize: { type: 'boolean', default: false },
     pairs: { type: 'string', default: '5' },
     scenarios: { type: 'string' },
+    duration: { type: 'string', default: '30' },
+    warmup: { type: 'string', default: '5' },
   },
 });
 const root = process.cwd(),
@@ -22,6 +24,10 @@ const root = process.cwd(),
   out = resolve(values.out);
 mkdirSync(out, { recursive: true });
 const pairCount = Number(values.pairs);
+const measuredSeconds = Number(values.duration),
+  warmupSeconds = Number(values.warmup);
+assert.ok(Number.isInteger(measuredSeconds) && measuredSeconds >= 3 && measuredSeconds <= 50);
+assert.ok(Number.isInteger(warmupSeconds) && warmupSeconds >= 1 && warmupSeconds <= 30);
 assert.ok(Number.isInteger(pairCount) && pairCount >= 3 && pairCount <= 5);
 let configurations = [];
 for (const rooms of [1, 4])
@@ -68,9 +74,9 @@ async function run(c, pair, variant) {
     '--runs',
     '1',
     '--warmup',
-    '5',
+    values.warmup,
     '--duration',
-    '30',
+    values.duration,
     '--out',
     path,
   ];
@@ -95,15 +101,20 @@ async function run(c, pair, variant) {
   const report = JSON.parse(readFileSync(path, 'utf8'));
   return metrics(report);
 }
+const mean = (samples) => samples.reduce((a, b) => a + b, 0) / samples.length;
 function metrics(report) {
   const run = report.runs[0];
   assert.ok(run);
   const peers = run.rooms.flatMap((r) => r.observers);
   const state = peers.reduce((sum, p) => sum + (p.traffic.state?.wireMbitPerSecond ?? 0), 0);
-  const total = peers.reduce(
-    (sum, p) => sum + (p.wireBytesIn * 8) / p.observedWallSeconds / 1e6,
-    0,
-  );
+  // Both counters use the same timed socket window. This also counts the
+  // WebSocket headers, masks and control frames, regardless of decode timing.
+  const wire = peers.map((p) => ({
+    download: p.wireBytesIn,
+    upload: p.wireBytesOut,
+    combined: p.wireBytesIn + p.wireBytesOut,
+    seconds: p.observedWallSeconds,
+  }));
   const invalid = [];
   if (!Number.isFinite(run.serverCPU.percentOfOneCore) || !run.serverRSSBytes.n)
     invalid.push('missing process measurements');
@@ -120,6 +131,14 @@ function metrics(report) {
   }
   for (const p of peers) {
     if (p.errors.length || p.unexpectedDisconnect) invalid.push('peer errors/disconnect');
+    if (
+      !p.inputCommands ||
+      !p.inputAckMs.n ||
+      !p.sourceAgeMs.n ||
+      !p.wireBytesOut ||
+      !p.wireBytesIn
+    )
+      invalid.push('missing active traffic or clock samples');
     const hz = p.snapshots / p.observedWallSeconds;
     if (hz <= 0 || hz > 30.5) invalid.push('peer snapshot cadence');
     if (!p.playerCounts.length || p.playerCounts.some((n) => n !== 16))
@@ -132,8 +151,14 @@ function metrics(report) {
   }
   return {
     state,
-    total,
-    perClient: state / peers.length,
+    wire,
+    duration: report.conditions.requestedDurationSeconds,
+    inputHz: mean(peers.map((p) => p.inputCommands / p.observedWallSeconds)),
+    inputAckP95Ms: mean(peers.map((p) => p.inputAckMs.p95)),
+    sourceAgeP95Ms: mean(peers.map((p) => p.sourceAgeMs.p95)),
+    intervalP95Ms: mean(peers.map((p) => p.snapshotIntervalsMs.p95)),
+    correctionP95: mean(peers.map((p) => p.correction.p95)),
+    starvedFrames: peers.reduce((sum, p) => sum + p.starvedFrames, 0),
     cpu: run.serverCPU.percentOfOneCore,
     rss: run.serverRSSBytes.mean,
     snapshotHz:
@@ -144,14 +169,15 @@ function metrics(report) {
     encodeP95Micros:
       run.rooms.reduce((sum, r) => sum + r.snapshotCaptureEncodeMicros.p95, 0) / run.rooms.length,
     invalid,
-    peers: peers.length,
   };
 }
 function pairInvalid(before, after) {
   const invalid = [...before.invalid, ...after.invalid];
   // Preserve the selected baseline, report any coalesced publications, and
   // require at least its cadence. Two frames cover independent window boundaries.
-  if (after.minPeerHz < 29.5 || after.snapshotHz + 2 / 30 < before.snapshotHz)
+  if (before.duration !== after.duration || before.wire.length !== after.wire.length)
+    invalid.push('different measurement windows or client counts');
+  if (after.minPeerHz < 29.5 || after.snapshotHz + 2 / before.duration < before.snapshotHz)
     invalid.push('candidate delivered fewer updates');
   return invalid;
 }
@@ -174,6 +200,30 @@ function confidence(values) {
     high: samples[9749],
   };
 }
+function bandwidth(pairs, direction) {
+  const rate = (peer) => peer[direction] / peer.seconds;
+  const perPlayer = (run) => mean(run.wire.map(rate));
+  const totals = (side) =>
+    pairs.reduce(
+      (sum, p) => sum + p[side].wire.reduce((bytes, peer) => bytes + peer[direction], 0),
+      0,
+    );
+  const before = mean(pairs.map((p) => perPlayer(p.before)));
+  const after = mean(pairs.map((p) => perPlayer(p.after)));
+  const perSeat = pairs[0].before.wire.map((_, i) => {
+    const average = (side) => mean(pairs.map((p) => rate(p[side].wire[i])));
+    return 100 * (1 - average('after') / average('before'));
+  });
+  return {
+    beforeWireBytes: totals('before'),
+    afterWireBytes: totals('after'),
+    beforeBytesPerSecond: before,
+    afterBytesPerSecond: after,
+    savedBytesPerSecond: confidence(pairs.map((p) => perPlayer(p.before) - perPlayer(p.after))),
+    percentSaved: 100 * (1 - after / before),
+    minSeatPercentSaved: Math.min(...perSeat),
+  };
+}
 function summarize() {
   const rows = [];
   for (const c of configurations) {
@@ -189,8 +239,18 @@ function summarize() {
     }
     if (!pairs.length) continue;
     const average = (key, side) => pairs.reduce((sum, p) => sum + p[side][key], 0) / pairs.length;
-    const state = confidence(pairs.map((p) => p.before.state - p.after.state)),
-      total = confidence(pairs.map((p) => p.before.total - p.after.total));
+    const state = confidence(pairs.map((p) => p.before.state - p.after.state));
+    const download = bandwidth(pairs, 'download');
+    const upload = bandwidth(pairs, 'upload');
+    const combined = bandwidth(pairs, 'combined');
+    const quality = (side) => ({
+      inputHz: average('inputHz', side),
+      inputAckP95Ms: average('inputAckP95Ms', side),
+      sourceAgeP95Ms: average('sourceAgeP95Ms', side),
+      intervalP95Ms: average('intervalP95Ms', side),
+      correctionP95: average('correctionP95', side),
+      starvedFrames: pairs.reduce((sum, p) => sum + p[side].starvedFrames, 0),
+    });
     const invalid = pairs.flatMap((p) => pairInvalid(p.before, p.after));
     rows.push({
       ...c,
@@ -202,10 +262,17 @@ function summarize() {
       beforePerRoomMbit: average('state', 'before') / c.rooms,
       afterPerRoomMbit: average('state', 'after') / c.rooms,
       snapshotSaving: state,
-      totalSaving: total,
-      percent: (100 * state.mean) / average('state', 'before'),
-      beforeTotalMbit: average('total', 'before'),
-      afterTotalMbit: average('total', 'after'),
+      snapshotPercentSaved: (100 * state.mean) / average('state', 'before'),
+      upload,
+      download,
+      combined,
+      halvedBothDirections:
+        pairs.length === pairCount &&
+        !invalid.length &&
+        upload.minSeatPercentSaved >= 50 &&
+        download.minSeatPercentSaved >= 50,
+      beforeQuality: quality('before'),
+      afterQuality: quality('after'),
       beforeCPU: average('cpu', 'before'),
       afterCPU: average('cpu', 'after'),
       beforeRSS: average('rss', 'before'),
@@ -228,23 +295,30 @@ function summarize() {
           ? 'incomplete'
           : invalid.length
             ? 'invalid'
-            : state.low > 0 && total.low > 0
-              ? 'demonstrated'
+            : combined.savedBytesPerSecond.low > 0
+              ? 'combined saving'
               : 'inconclusive',
     });
   }
   const summary = {
-    unit: 'Mbit/s (decimal megabits); real incoming TCP stream bytes with WebSocket framing; no TCP/IP or TLS headers',
+    unit: 'Per-player B/s from socket counters including WebSocket frames and masking. Wire byte totals sum all peers and pairs. Snapshot metrics use decimal Mbit/s. Excludes HTTP upgrade, TCP/IP headers and TLS.',
+    quality:
+      'Means of per-peer rates and percentiles. Starved frames sum across players and runs. Input lag is send to first checkpoint acknowledging a command.',
     bootstrap: { resamples: 10000, seed: 0x173910, confidence: 0.95, paired: true },
     rows,
   };
   writeFileSync(join(out, 'summary.json'), JSON.stringify(summary, null, 2) + '\n');
   const table = [
-    '| Scenario | Pairs | Snapshot before | Snapshot after | Saved Mbit/s [95% CI] | Saved % | Total before → after | Result |',
-    '|---|---:|---:|---:|---:|---:|---:|---|',
-    ...rows.map(
-      (r) =>
-        `| ${label(r)} | ${r.pairs} | ${r.beforeMbit.toFixed(3)} | ${r.afterMbit.toFixed(3)} | ${r.snapshotSaving.mean.toFixed(3)} [${r.snapshotSaving.low.toFixed(3)}, ${r.snapshotSaving.high.toFixed(3)}] | ${r.percent.toFixed(1)} | ${r.beforeTotalMbit.toFixed(3)} → ${r.afterTotalMbit.toFixed(3)} | ${r.status} |`,
+    summary.unit,
+    '',
+    '| Scenario | Pairs | Direction | Before B/s | After B/s | Saved B/s [95% CI] | Saved % | Lowest seat saving % | Both directions halved on every seat |',
+    '|---|---:|---|---:|---:|---:|---:|---:|---|',
+    ...rows.flatMap((r) =>
+      ['upload', 'download', 'combined'].map((direction) => {
+        const d = r[direction],
+          ci = d.savedBytesPerSecond;
+        return `| ${label(r)} (${r.status}) | ${r.pairs} | ${direction} | ${d.beforeBytesPerSecond.toFixed(0)} | ${d.afterBytesPerSecond.toFixed(0)} | ${ci.mean.toFixed(0)} [${ci.low.toFixed(0)}, ${ci.high.toFixed(0)}] | ${d.percentSaved.toFixed(1)} | ${d.minSeatPercentSaved.toFixed(1)} | ${r.halvedBothDirections ? 'yes' : 'unproven'} |`;
+      }),
     ),
   ];
   writeFileSync(join(out, 'summary.md'), table.join('\n') + '\n');
@@ -287,7 +361,7 @@ if (!values.summarize) {
         harnessSHA256: sha('benchmarks/measure-server-rooms.ts'),
         driverSHA256: sha('benchmarks/measure-replication.mjs'),
         startedAt: new Date().toISOString(),
-        conditions: { pairs: pairCount, warmupSeconds: 5, measuredSeconds: 30, configurations },
+        conditions: { pairs: pairCount, warmupSeconds, measuredSeconds, configurations },
       },
       null,
       2,
@@ -298,12 +372,17 @@ if (!values.summarize) {
       const results = {};
       for (const variant of pair % 2 ? ['baseline', 'candidate'] : ['candidate', 'baseline'])
         results[variant] = await run(c, pair, variant);
-      summarize();
+      const row = summarize().find((r) => label(r) === label(c));
       console.log(
         JSON.stringify({
           configuration: label(c),
           pair,
           snapshotMbit: [results.baseline.state, results.candidate.state],
+          percentSaved: {
+            upload: row.upload.percentSaved,
+            download: row.download.percentSaved,
+            combined: row.combined.percentSaved,
+          },
           invalid: pairInvalid(results.baseline, results.candidate),
         }),
       );
@@ -316,6 +395,6 @@ if (
   rows.some((r) => r.status === 'incomplete' || r.status === 'invalid') ||
   rows
     .filter((r) => r.clients === 16 && r.compression === 'deflate')
-    .some((r) => r.status !== 'demonstrated')
+    .some((r) => r.status !== 'combined saving')
 )
   process.exitCode = 1;

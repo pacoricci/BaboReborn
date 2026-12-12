@@ -53,8 +53,8 @@ func TestDeliveryProtocolContract(t *testing.T) {
 			if packet == nil {
 				return
 			}
-			if packet.Kind == replication.State {
-				frames = append(frames, map[string]string{"protobuf": base64.StdEncoding.EncodeToString(packet.Data)})
+			if deliveryMessageType(packet.Kind) == websocket.MessageBinary {
+				frames = append(frames, map[string]string{"binary": base64.StdEncoding.EncodeToString(packet.Data)})
 			} else {
 				frames = append(frames, json.RawMessage(packet.Data))
 			}

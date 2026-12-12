@@ -43,9 +43,9 @@ var (
 
 // Envelope is encoded by the protocol adapter before transmission.
 // The adapter encodes it before credit is committed, so accounting includes the
-// envelope headers before transport compression. State bodies are Protobuf;
-// other bodies are JSON. Body and returned packet
-// bytes must be treated as immutable.
+// envelope headers before transport compression. State bodies are Protobuf,
+// events and cues are binary batches, and other bodies are JSON.
+// Body and returned packet bytes must be treated as immutable.
 type Envelope struct {
 	Connection   string `json:"connection"`
 	Sequence     int    `json:"sequence"`

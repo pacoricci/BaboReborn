@@ -1,4 +1,4 @@
-// Package transport adapts WebSocket JSON to the single authoritative simulation owner.
+// Package transport adapts WebSocket messages to the single authoritative simulation owner.
 package transport
 
 import (

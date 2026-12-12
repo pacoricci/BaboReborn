@@ -1,4 +1,4 @@
-import { parseDelivery } from '../../frontend/src/network/protocol.ts';
+import { createDeliveryParser } from '../../frontend/src/network/protocol.ts';
 import { test, expect } from '@playwright/test';
 import { portal } from './playwright.config.mjs';
 
@@ -103,8 +103,9 @@ test('desktop room editor keeps drafts, renames a live match and limits pending 
   const messages = [];
   game.on('websocket', (socket) => {
     const url = new URL(socket.url());
-    if (url.pathname === '/ws' && url.searchParams.get('info') !== '1')
-      socket.on('framereceived', ({ payload }) => messages.push(parseDelivery(payload).body));
+    if (url.pathname !== '/ws' || url.searchParams.get('info') === '1') return;
+    const parseDelivery = createDeliveryParser();
+    socket.on('framereceived', ({ payload }) => messages.push(parseDelivery(payload).body));
   });
   await game.goto('/rooms');
   await game

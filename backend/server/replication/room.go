@@ -7,13 +7,15 @@ import (
 	"sort"
 	"time"
 
-	"baboreborn/backend/gameconfig"
 	"baboreborn/backend/server/wire"
 )
 
 type checkpoint struct {
 	payload          wire.SnapshotParts
 	dynamicPlayers   []byte
+	players          []wire.Player
+	playerDelta      []byte
+	localDeltas      map[int][]byte
 	locals           map[int][]byte
 	groups           stateGroups
 	size             int
@@ -22,6 +24,7 @@ type checkpoint struct {
 type transient struct {
 	body        []byte
 	round, tick int
+	count       int
 	at          time.Time
 }
 type control struct {
@@ -59,7 +62,7 @@ type peer struct {
 	ack, sentThrough, sequence, ackSequence    int
 	generation, sentGeneration, installed      int
 	stateTick, stateCut, round                 int
-	installing                                 bool
+	installing, hasPlayerBase                  bool
 	bytes, reliableBytes, reliableRecords      int
 	writing, writingBytes                      int
 	writeStarted                               time.Time
@@ -229,7 +232,7 @@ func (r *Room) Append(b wire.EventBatch) error {
 		if e.ID != b.After+i+1 || e.Tick > b.Tick || e.Tick < 0 || e.Round < 1 || e.Round > maxSequence {
 			return ErrPublication
 		}
-		body, err := json.Marshal(e)
+		body, err := wire.EncodeEvent(e)
 		if err != nil {
 			return err
 		}
@@ -334,14 +337,14 @@ func (r *Room) OfferCues(round, tick int, cues []wire.Cue, occurredAt time.Time)
 		}
 		last = c.ID
 	}
-	body, err := json.Marshal(cues)
+	body, err := wire.EncodeCues(cues)
 	if err != nil {
 		return err
 	}
 	if len(body) > r.limits.CueBytes || now.Sub(occurredAt) >= r.limits.CueAge {
 		return nil
 	}
-	c := &transient{body: body, round: round, tick: tick, at: occurredAt}
+	c := &transient{body: body, round: round, tick: tick, count: len(cues), at: occurredAt}
 	for _, p := range r.peers {
 		if p.closed != "" || p.round != round || p.cues != nil && p.cues.tick > tick {
 			continue
@@ -431,16 +434,4 @@ func (r *Room) Usage(id int) (Usage, error) {
 }
 func (r *Room) UsageRoom() RoomUsage {
 	return RoomUsage{JournalBytes: r.journalBytes, JournalEvents: r.journalCount, Peers: len(r.peers)}
-}
-
-func eventBody(tick, after, through int, events []json.RawMessage, cues json.RawMessage) ([]byte, error) {
-	return json.Marshal(struct {
-		Type    string            `json:"type"`
-		Version int               `json:"version"`
-		Tick    int               `json:"tick"`
-		After   int               `json:"after"`
-		Through int               `json:"through"`
-		Events  []json.RawMessage `json:"events"`
-		Cues    json.RawMessage   `json:"cues"`
-	}{"events", gameconfig.ProtocolVersion, tick, after, through, events, cues})
 }
