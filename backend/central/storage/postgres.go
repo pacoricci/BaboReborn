@@ -115,7 +115,10 @@ func (c *Central) Close() error {
 	// Wait for an explicit unlock so the next owner can open immediately.
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	_, unlockErr := c.conn.Exec(ctx, "SELECT pg_advisory_unlock($1)", centralLeaseKey)
+	var unlockErr error
+	if !c.conn.IsClosed() {
+		_, unlockErr = c.conn.Exec(ctx, "SELECT pg_advisory_unlock($1)", centralLeaseKey)
+	}
 	return errors.Join(dbErr, unlockErr, c.conn.Close(ctx), c.lease.Close())
 }
 
