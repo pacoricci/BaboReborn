@@ -1,0 +1,31 @@
+{
+  "schema": 1,
+  "author": "BaboReborn contributors",
+  "id": "night-freight",
+  "name": "Night Freight",
+  "floor": "floor.webp",
+  "floorTile": 4,
+  "defaultMaterial": "standard",
+  "background": "#101a23",
+  "groundLight": "#36475b",
+  "planFloor": "#273544",
+  "outdoorWear": false,
+  "materials": {
+    "standard": {
+      "name": "Corrugated steel",
+      "wall": "wall.webp",
+      "top": "top.webp",
+      "tile": 2,
+      "emission": 0.03,
+      "wallHue": 206
+    },
+    "hazard": {
+      "name": "Hazard plate",
+      "wall": "wall.webp",
+      "top": "hazard.webp",
+      "tile": 1,
+      "emission": 0.04,
+      "wallHue": 40
+    }
+  }
+}

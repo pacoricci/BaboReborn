@@ -40,7 +40,7 @@ func TestCatalogDiscoveryValidationAndImmutableHTTP(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(c.Skins) != 15 || len(c.Themes) != 6 {
+	if len(c.Skins) != 15 || len(c.Themes) != 11 {
 		t.Fatal("incomplete catalog")
 	}
 	additions := packageFS(t, "user-pattern")

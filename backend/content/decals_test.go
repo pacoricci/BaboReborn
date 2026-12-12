@@ -17,7 +17,7 @@ func TestDecalCatalogAssetsReferencesAndRemoteValidation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Schema != SchemaVersion || len(c.Decals) != 7 {
+	if c.Schema != SchemaVersion || len(c.Decals) != 12 {
 		t.Fatal("incomplete decal catalog")
 	}
 	for _, d := range c.Decals {

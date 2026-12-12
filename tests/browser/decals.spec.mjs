@@ -129,8 +129,13 @@ test('catalog decal images decode with transparency and stay within content limi
   expect(assets.map((asset) => asset.id).sort()).toEqual([
     'arrow',
     'crack',
+    'finish-line',
+    'freight-stencil',
+    'ice-fissure',
+    'iris-eye',
     'marking',
     'oil',
+    'rose-window',
     'rust',
     'scorch',
     'skid',

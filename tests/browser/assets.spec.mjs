@@ -34,7 +34,7 @@ test('all bundled theme textures decode and models arrive gzip-compressed', asyn
       magic: new DataView(bytes).getUint32(0, true),
     };
   });
-  expect(result.textures).toHaveLength(19);
+  expect(result.textures).toHaveLength(39);
   for (const texture of result.textures) {
     expect(texture.status).toBe(200);
     expect(texture.type).toBe('image/webp');

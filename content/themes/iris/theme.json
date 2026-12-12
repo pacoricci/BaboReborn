@@ -1,0 +1,31 @@
+{
+  "schema": 1,
+  "author": "BaboReborn contributors",
+  "id": "iris",
+  "name": "Iris",
+  "floor": "floor.webp",
+  "floorTile": 4,
+  "defaultMaterial": "standard",
+  "background": "#1a0e21",
+  "groundLight": "#594162",
+  "planFloor": "#37263e",
+  "outdoorWear": false,
+  "materials": {
+    "standard": {
+      "name": "Optical casing",
+      "wall": "wall.webp",
+      "top": "top.webp",
+      "tile": 1,
+      "emission": 0.06,
+      "wallHue": 285
+    },
+    "aperture": {
+      "name": "Iris shutter",
+      "wall": "wall.webp",
+      "top": "aperture.webp",
+      "tile": 2,
+      "emission": 0.12,
+      "wallHue": 320
+    }
+  }
+}

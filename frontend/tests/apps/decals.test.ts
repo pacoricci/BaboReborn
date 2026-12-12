@@ -38,7 +38,20 @@ void test('catalog validates reusable decal IDs and immutable image references',
     parseCatalog(bundledCatalog)
       .decals.map((asset) => asset.id)
       .sort(),
-    ['arrow', 'crack', 'marking', 'oil', 'rust', 'scorch', 'skid'],
+    [
+      'arrow',
+      'crack',
+      'finish-line',
+      'freight-stencil',
+      'ice-fissure',
+      'iris-eye',
+      'marking',
+      'oil',
+      'rose-window',
+      'rust',
+      'scorch',
+      'skid',
+    ],
   );
   assert.throws(() =>
     parseCatalog({

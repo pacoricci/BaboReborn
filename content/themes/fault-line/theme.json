@@ -1,0 +1,31 @@
+{
+  "schema": 1,
+  "author": "BaboReborn contributors",
+  "id": "fault-line",
+  "name": "Fault Line",
+  "floor": "floor.webp",
+  "floorTile": 5,
+  "defaultMaterial": "standard",
+  "background": "#0a1a29",
+  "groundLight": "#456274",
+  "planFloor": "#213343",
+  "outdoorWear": false,
+  "materials": {
+    "standard": {
+      "name": "Glacial shelf",
+      "wall": "wall.webp",
+      "top": "top.webp",
+      "tile": 4,
+      "emission": 0,
+      "wallHue": 188
+    },
+    "vent": {
+      "name": "Thermal vent",
+      "wall": "wall.webp",
+      "top": "vent.webp",
+      "tile": 1,
+      "emission": 0.02,
+      "wallHue": 20
+    }
+  }
+}
