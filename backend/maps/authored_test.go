@@ -27,6 +27,11 @@ func TestNewArenasHaveConnectedRoutesAndVerticalCover(t *testing.T) {
 		{"neon-divide", 16, 32, 12, [2]core.Vec2{{X: 7.5, Y: 13.5}, {X: 7.5, Y: 15.5}}, [2]core.Vec2{{X: 3.5, Y: 7.5}, {X: 7.5, Y: 7.5}}},
 		{"broadside", 32, 16, 12, [2]core.Vec2{{X: 8, Y: 1.5}, {X: 8, Y: 3.5}}, [2]core.Vec2{{X: 4.5, Y: 7.5}, {X: 10.5, Y: 7.5}}},
 		{"crownfall", 32, 32, 16, [2]core.Vec2{{X: 14.5, Y: 15.5}, {X: 17.5, Y: 15.5}}, [2]core.Vec2{{X: 7.5, Y: 8.5}, {X: 11.5, Y: 8.5}}},
+		{"iris", 20, 20, 10, [2]core.Vec2{{X: 3.5, Y: 11.5}, {X: 6.5, Y: 11.5}}, [2]core.Vec2{{X: 7.5, Y: 12.5}, {X: 7.5, Y: 16.5}}},
+		{"night-freight", 36, 20, 14, [2]core.Vec2{{X: 14.5, Y: 4.5}, {X: 14.5, Y: 7.5}}, [2]core.Vec2{{X: 15.5, Y: 9.5}, {X: 20.5, Y: 9.5}}},
+		{"fault-line", 24, 34, 14, [2]core.Vec2{{X: 9.5, Y: 6.5}, {X: 9.5, Y: 8.5}}, [2]core.Vec2{{X: 7.5, Y: 16.5}, {X: 11.5, Y: 16.5}}},
+		{"hairpin", 30, 24, 12, [2]core.Vec2{{X: 8.5, Y: 10.5}, {X: 8.5, Y: 12.5}}, [2]core.Vec2{{X: 12.5, Y: 16.5}, {X: 17.5, Y: 16.5}}},
+		{"rictus", 34, 32, 16, [2]core.Vec2{{X: 14.5, Y: 5.5}, {X: 16.5, Y: 5.5}}, [2]core.Vec2{{X: 10.5, Y: 17.5}, {X: 15.5, Y: 17.5}}},
 	} {
 		t.Run(c.id, func(t *testing.T) {
 			data, err := fs.ReadFile(content.Files, "maps/"+c.id+".json")

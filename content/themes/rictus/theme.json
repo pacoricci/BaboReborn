@@ -1,0 +1,31 @@
+{
+  "schema": 1,
+  "author": "BaboReborn contributors",
+  "id": "rictus",
+  "name": "Rictus",
+  "floor": "floor.webp",
+  "floorTile": 4,
+  "defaultMaterial": "standard",
+  "background": "#131e1c",
+  "groundLight": "#494c38",
+  "planFloor": "#272e27",
+  "outdoorWear": false,
+  "materials": {
+    "standard": {
+      "name": "Limestone",
+      "wall": "wall.webp",
+      "top": "top.webp",
+      "tile": 2,
+      "emission": 0,
+      "wallHue": 36
+    },
+    "skull": {
+      "name": "Ossuary bronze",
+      "wall": "wall.webp",
+      "top": "skull.webp",
+      "tile": 2,
+      "emission": 0.05,
+      "wallHue": 168
+    }
+  }
+}

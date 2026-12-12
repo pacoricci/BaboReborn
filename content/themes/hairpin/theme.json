@@ -1,0 +1,31 @@
+{
+  "schema": 1,
+  "author": "BaboReborn contributors",
+  "id": "hairpin",
+  "name": "Hairpin",
+  "floor": "floor.webp",
+  "floorTile": 5,
+  "defaultMaterial": "standard",
+  "background": "#291b17",
+  "groundLight": "#634837",
+  "planFloor": "#403530",
+  "outdoorWear": false,
+  "materials": {
+    "standard": {
+      "name": "Concrete barrier",
+      "wall": "wall.webp",
+      "top": "top.webp",
+      "tile": 2,
+      "emission": 0,
+      "wallHue": 33
+    },
+    "curb": {
+      "name": "Racing curb",
+      "wall": "wall.webp",
+      "top": "curb.webp",
+      "tile": 2,
+      "emission": 0,
+      "wallHue": 6
+    }
+  }
+}

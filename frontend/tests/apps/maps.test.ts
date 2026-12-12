@@ -12,23 +12,16 @@ import { mapImpact } from '../../src/core/ballistics';
 import { cameraTarget, CAMERA } from '../../src/presentation/camera';
 
 const crossing: unknown = JSON.parse(readFileSync('content/maps/crossing.json', 'utf8'));
+const mapFiles = readdirSync('content/maps').filter((name) => name.endsWith('.json'));
 void test('practice consumes the validated authored Yard without changing its schema or decals', () => {
   const authored: unknown = JSON.parse(readFileSync('content/maps/yard.json', 'utf8'));
   assert.ok(isArenaMap(YARD));
   assert.deepEqual(YARD, authored);
 });
 void test('authored spawns stay visible below tall walls with the clamped game camera', () => {
-  for (const id of [
-    'ion-foundry',
-    'thorn-chapel',
-    'neon-divide',
-    'broadside',
-    'crownfall',
-    'neon-relay',
-    'cryo-lab',
-  ]) {
-    const map: unknown = JSON.parse(readFileSync(`content/maps/${id}.json`, 'utf8'));
-    assert.ok(isArenaMap(map));
+  for (const file of mapFiles) {
+    const map: unknown = JSON.parse(readFileSync(`content/maps/${file}`, 'utf8'));
+    assert.ok(isArenaMap(map), file);
     for (const spawn of map.spawns) {
       // Perimeter camera clamping can hide an otherwise clear spawn behind a tall tower.
       for (const offset of [
@@ -46,13 +39,13 @@ void test('authored spawns stay visible below tall walls with the clamped game c
           map.walls,
           0.7,
         );
-        assert.equal(ray.normal, null, `${id}: spawn ${spawn.x}, ${spawn.y} is hidden`);
+        assert.equal(ray.normal, null, `${file}: spawn ${spawn.x}, ${spawn.y} is hidden`);
       }
     }
   }
 });
 void test('authored maps validate and reject unsafe geometry before allocation', () => {
-  for (const file of readdirSync('content/maps').filter((name) => name.endsWith('.json'))) {
+  for (const file of mapFiles) {
     const data: unknown = JSON.parse(readFileSync(`content/maps/${file}`, 'utf8'));
     assert.ok(isArenaMap(data), file);
     assert.ok(data.teams, `${file} must support CTF`);
