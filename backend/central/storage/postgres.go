@@ -18,6 +18,8 @@ import (
 	"baboreborn/backend/internal/persistence"
 )
 
+const centralLeaseKey int64 = 728436901
+
 type Central struct {
 	DB        *sql.DB
 	conn      *pgx.Conn
@@ -66,7 +68,7 @@ func OpenCentral(ctx context.Context, directory, dsn string, initializeSchema bo
 	}()
 	var acquired bool
 	var database, username string
-	if err = conn.QueryRow(ctx, "SELECT pg_try_advisory_lock(728436901), current_database(), session_user").Scan(&acquired, &database, &username); err != nil {
+	if err = conn.QueryRow(ctx, "SELECT pg_try_advisory_lock($1), current_database(), session_user", centralLeaseKey).Scan(&acquired, &database, &username); err != nil {
 		return nil, err
 	}
 	if !acquired {
@@ -108,7 +110,13 @@ func OpenCentral(ctx context.Context, directory, dsn string, initializeSchema bo
 	return c, nil
 }
 func (c *Central) Close() error {
-	return errors.Join(c.DB.Close(), c.conn.Close(context.Background()), c.lease.Close())
+	dbErr := c.DB.Close()
+	// Socket close can return before PostgreSQL releases the session lock.
+	// Wait for an explicit unlock so the next owner can open immediately.
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	_, unlockErr := c.conn.Exec(ctx, "SELECT pg_advisory_unlock($1)", centralLeaseKey)
+	return errors.Join(dbErr, unlockErr, c.conn.Close(ctx), c.lease.Close())
 }
 func (c *Central) Backup(ctx context.Context, destination string) (err error) {
 	f, err := os.CreateTemp(filepath.Dir(destination), ".postgres-backup-*")
