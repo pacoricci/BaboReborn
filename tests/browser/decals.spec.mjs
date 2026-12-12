@@ -1,5 +1,35 @@
 import { test, expect } from '@playwright/test';
+import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
+import { newMap } from '../../frontend/src/apps/editor/model.ts';
+
+test('one unavailable catalog map leaves the editor and other maps usable', async ({ page }) => {
+  const catalog = await (await page.request.get('/content/v1/catalog')).json();
+  // The bundled arenas have team layouts. Supply two editable DM maps.
+  const map = { ...newMap(16, 16), id: 'custom', name: 'Custom arena' };
+  const body = JSON.stringify(map);
+  const file = (digest) => `/content/v1/files/${digest}.json`;
+  const available = {
+    id: map.id,
+    name: map.name,
+    ctf: false,
+    file: file(createHash('sha256').update(body).digest('hex')),
+  };
+  const unavailable = { id: 'missing', name: 'Missing', ctf: false, file: file('0'.repeat(64)) };
+  await page.route('**/content/v1/catalog', (route) =>
+    route.fulfill({ json: { ...catalog, fileOrigin: '', maps: [unavailable, available] } }),
+  );
+  await page.route(`**${available.file}`, (route) =>
+    route.fulfill({ body, contentType: 'application/json' }),
+  );
+  await page.route(`**${unavailable.file}`, (route) => route.abort());
+  await page.goto('/editor.html');
+  await expect(page.locator('#notice')).toContainText('Some maps could not load');
+  await expect(page.locator('#validation-summary')).toHaveText('Ready to test');
+  await expect(page.locator(`#catalog option[value="${unavailable.id}"]`)).toHaveCount(0);
+  await page.locator('#catalog').selectOption(available.id);
+  await expect(page.locator('#notice')).toHaveText(`Opened ${available.name}.`);
+});
 
 test('editor decals survive history, file round trip and the playable WebGL trial', async ({
   page,
@@ -34,11 +64,11 @@ test('editor decals survive history, file round trip and the playable WebGL tria
   await page.getByRole('button', { name: 'Duplicate', exact: true }).click();
   await expect(page.locator('#summary')).toContainText('2 decals');
   await page.getByRole('button', { name: 'Remove decal', exact: true }).click();
-  await expect(page.locator('#summary')).toContainText('1 decals');
+  await expect(page.locator('#summary')).toHaveText(/1 decal$/);
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(page.locator('#summary')).toContainText('2 decals');
   await page.getByRole('button', { name: 'Redo', exact: true }).click();
-  await expect(page.locator('#summary')).toContainText('1 decals');
+  await expect(page.locator('#summary')).toHaveText(/1 decal$/);
   const downloadPromise = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Save map', exact: true }).click();
   const download = await downloadPromise;
@@ -51,7 +81,7 @@ test('editor decals survive history, file round trip and the playable WebGL tria
   await page.getByRole('button', { name: 'New', exact: true }).click();
   await page.locator('#file').setInputFiles(path);
   await expect(page.locator('#notice')).toContainText('Opened');
-  await expect(page.locator('#summary')).toContainText('1 decals');
+  await expect(page.locator('#summary')).toHaveText(/1 decal$/);
   const catalog = await (await page.request.get('/content/v1/catalog')).json();
   const texture = catalog.decals.find((asset) => asset.id === 'marking').texture;
   await page.getByRole('button', { name: 'Test map', exact: true }).click();

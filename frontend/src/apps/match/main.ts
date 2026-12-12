@@ -3,7 +3,7 @@ import { RenderClock } from './render-clock';
 import { serverContext } from '../../network/context';
 import { startWithContent } from '../../bootstrap/content';
 import { readIdentity, publicServerAPI, serverAPI } from '../../network/identity';
-import { roomsPath, roomReference, matchRoom } from '../../navigation/routes';
+import { roomsPath, roomReference } from '../../navigation/routes';
 import { MatchAccess } from './access';
 import type { AccessEvent } from './access';
 import { parseServerInfo, prepareConnection } from '../../network/discovery';
@@ -62,10 +62,9 @@ void startWithContent(() => {
     new URL(location.href),
     serverContext(),
     {
-      rooms: async () => {
-        const id = matchRoom(new URL(location.href));
+      room: async (id) => {
         const room = await publicServerAPI<{ id: string; info: unknown }>(`/api/v1/rooms/${id}`);
-        return [{ id: room.id, name: parseServerInfo(room.info).name }];
+        return { id: room.id, info: parseServerInfo(room.info) };
       },
       identity: async () => {
         const identity = await readIdentity();
@@ -621,7 +620,7 @@ void startWithContent(() => {
         break;
       case 'room':
         screen.update({ room: event.name });
-        if (event.initial) document.title = `Babo · ${event.name}`;
+        document.title = `Babo · ${event.name}`;
         break;
       case 'portal':
         screen.update({ portal: event.url });

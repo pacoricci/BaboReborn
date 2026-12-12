@@ -60,6 +60,27 @@ func (r *roomRuntime) transfer() error {
 	return nil
 }
 
+func (r *roomRuntime) publish() error {
+	w := r.s.world
+	if err := r.replica.Publish(wire.Capture(w)); err != nil {
+		return err
+	}
+	if len(w.Cues) == 0 {
+		return nil
+	}
+	// A round change invalidates old visual cues, never required events.
+	nowMS := r.replica.TimeMS()
+	maxAgeMS := replication.DefaultCueAge.Milliseconds()
+	cues := wire.CaptureCues(w)
+	current := cues[:0]
+	for _, cue := range cues {
+		if cue.Round == w.Match.Round && nowMS-cue.OccurredAtMS < maxAgeMS {
+			current = append(current, cue)
+		}
+	}
+	return r.replica.OfferCues(w.Match.Round, w.Tick, current, r.now())
+}
+
 func (r *roomRuntime) closeDelivery(p *peer) error {
 	u, err := r.replica.Usage(p.id)
 	if err != nil {

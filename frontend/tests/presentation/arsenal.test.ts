@@ -249,7 +249,6 @@ void test('malformed wire input closes the browser socket using a permitted appl
       invalid() {
         invalid = true;
       },
-      error() {},
     });
     FakeSocket.instance.dispatchEvent(
       new MessageEvent('message', {

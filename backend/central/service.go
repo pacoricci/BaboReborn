@@ -14,6 +14,7 @@ import (
 	jose "github.com/go-jose/go-jose/v4"
 	"golang.org/x/oauth2"
 
+	"baboreborn/backend/content"
 	"baboreborn/backend/identity"
 	"baboreborn/backend/registry"
 )
@@ -33,7 +34,7 @@ type Service struct {
 	Now                 func() time.Time
 	VerifierRegistry    *registry.Verifier
 	Files               http.Handler
-	Content             http.Handler
+	Content             *content.Catalog
 }
 type session struct {
 	ID, Account string

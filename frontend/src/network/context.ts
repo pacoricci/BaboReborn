@@ -1,4 +1,5 @@
 import { REQUEST_TIMEOUT_MS } from './timing';
+import { parseRoomReference, validRoomID } from '../navigation/room-reference';
 // The registry is the only authority for connection destinations. Invitations carry IDs.
 export interface ServerContext {
   id: string;
@@ -13,9 +14,6 @@ export function serverContext(): ServerContext {
   if (!selected) throw new Error('Open a room or a management page.');
   return selected;
 }
-export function installServerContext(value: ServerContext): void {
-  selected = Object.freeze({ ...value });
-}
 export async function resolveServer(
   page = new URL(location.href),
 ): Promise<ServerContext | undefined> {
@@ -23,12 +21,11 @@ export async function resolveServer(
   let endpoint: string;
   if (page.pathname.startsWith('/rooms/')) {
     const ref = page.pathname.slice('/rooms/'.length);
-    if (!/^[a-f0-9]{32}\.[a-f0-9]{32}$/.test(ref)) throw new Error('Invalid room reference.');
-    id = ref.split('.')[0]!;
+    id = parseRoomReference(ref).serverID;
     endpoint = `/api/v1/rooms/${ref}`;
   } else if (page.pathname.startsWith('/manage/servers/')) {
     id = page.pathname.slice('/manage/servers/'.length);
-    if (!/^[a-f0-9]{32}$/.test(id)) throw new Error('Invalid management link.');
+    if (!validRoomID(id)) throw new Error('Invalid management link.');
     endpoint = `/api/v1/manage/servers/${id}`;
   } else return undefined;
   const response = await fetch(endpoint, {
@@ -59,8 +56,8 @@ export async function resolveServer(
     throw new Error('Invalid registered server address.');
   if (!value.online || !value.compatible)
     throw new Error('This server is offline or needs an update. Return to the room catalog.');
-  installServerContext(value);
-  return value;
+  selected = Object.freeze({ ...value });
+  return selected;
 }
 export function serverURL(path: string, context = serverContext()): URL {
   const url = new URL(path, context.origin);

@@ -54,18 +54,7 @@ func ownArena(a maps.Arena) (maps.Arena, error) {
 	if err := a.Validate(); err != nil {
 		return maps.Arena{}, err
 	}
-	a.Walls = append([]maps.Wall{}, a.Walls...)
-	if a.Decals != nil {
-		a.Decals = append([]maps.Decal{}, a.Decals...)
-	}
-	a.Spawns = append([]core.Vec2{}, a.Spawns...)
-	if a.Teams != nil {
-		teams := *a.Teams
-		teams.Blue.Spawns = append([]core.Vec2{}, teams.Blue.Spawns...)
-		teams.Red.Spawns = append([]core.Vec2{}, teams.Red.Spawns...)
-		a.Teams = &teams
-	}
-	return a, nil
+	return a.Clone(), nil
 }
 func (w *World) activateMap(index int) {
 	m := w.rotation[index]

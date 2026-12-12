@@ -4,8 +4,11 @@ export const offset = Number(process.env.BABOREBORN_BROWSER_PORT_OFFSET || 10000
 export const portal = `http://127.0.0.1:${18090 + offset}`;
 export const contentOrigin = `http://localhost:${18090 + offset}`;
 export const community = (index) => `http://127.0.0.1:${18080 + offset + index}`;
-// Linux CI uses Mesa under Xvfb; SwiftShader stalls live session/audio delivery.
+// Linux CI uses Mesa under Xvfb. SwiftShader can stall long enough for live
+// audio events to expire, so use the Mac GPU unless software GL is requested.
 const softwareGL = process.env.BABOREBORN_SOFTWARE_GL === '1';
+const mesa = softwareGL && process.platform === 'linux';
+const macGPU = !softwareGL && process.platform === 'darwin';
 
 export default defineConfig({
   testDir: '.',
@@ -20,8 +23,8 @@ export default defineConfig({
   use: {
     baseURL: portal,
     browserName: 'chromium',
-    channel: softwareGL ? 'chromium' : undefined,
-    headless: !softwareGL,
+    channel: mesa ? 'chromium' : undefined,
+    headless: !mesa,
     // Keep two real WebGL scenes affordable on CPU-only CI runners.
     viewport: { width: 800, height: 600 },
     storageState: softwareGL
@@ -37,12 +40,12 @@ export default defineConfig({
           ],
         }
       : undefined,
-    launchOptions: softwareGL
+    launchOptions: mesa
       ? {
           args: ['--use-gl=angle', '--use-angle=gl', '--ignore-gpu-blocklist'],
           env: { ...process.env, LIBGL_ALWAYS_SOFTWARE: '1' },
         }
-      : { args: ['--enable-unsafe-swiftshader'] },
+      : { args: macGPU ? ['--enable-gpu'] : ['--enable-unsafe-swiftshader'] },
     // Avoid continuous GPU readbacks on software renderers; failure screenshots remain.
     trace: { mode: 'retain-on-failure', screenshots: !softwareGL },
     screenshot: 'only-on-failure',

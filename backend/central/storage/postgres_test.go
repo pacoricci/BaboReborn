@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"baboreborn/backend/internal/persistence"
 )
@@ -163,6 +164,31 @@ func TestPostgresInitialBaselineBackupRestore(t *testing.T) {
 	}
 	t.Run("incompatible archives preserve live data", func(t *testing.T) {
 		testIncompatibleArchives(t, c)
+	})
+	t.Run("lease loss stops a serving owner even when the pool works", func(t *testing.T) {
+		cancelled, stop := context.WithCancel(t.Context())
+		stop()
+		if err := c.WaitForLeaseLoss(cancelled); err != nil {
+			t.Fatal("normal shutdown reported lost lease", err)
+		}
+		// End only this fixture's dedicated lease session in the temporary cluster.
+		pid := c.conn.PgConn().PID()
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		done := make(chan error, 1)
+		go func() { done <- c.WaitForLeaseLoss(ctx) }()
+		var terminated bool
+		if err := c.DB.QueryRowContext(ctx, "SELECT pg_terminate_backend($1)", pid).Scan(&terminated); err != nil || !terminated {
+			cancel()
+			<-done
+			t.Fatal("terminate test lease", err)
+		}
+		if err := <-done; err == nil || ctx.Err() != nil {
+			t.Fatal("lease loss was not detected", err)
+		}
+		if err := c.DB.PingContext(ctx); err != nil {
+			t.Fatal("fixture unexpectedly lost its pool as well", err)
+		}
 	})
 }
 

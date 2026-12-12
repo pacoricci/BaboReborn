@@ -146,6 +146,21 @@ test('desktop room editor keeps drafts, renames a live match and limits pending 
   await page.screenshot({ path: 'output/playwright/management-room-editor.png' });
   await editor.getByRole('button', { name: 'Review restart', exact: true }).click();
   await expect(editor.getByText(/10-second warning/)).toBeVisible();
+  // Reject the first new handshake. Chromium emits error then close, and
+  // recovery must still retry and return the guest as a spectator.
+  await game.addInitScript(() => {
+    if (!location.search.includes('rejoin=1') || sessionStorage.getItem('test-rejoin')) return;
+    window.WebSocket = class extends WebSocket {
+      constructor(url, protocols) {
+        const target = new URL(url);
+        if (target.pathname === '/ws') {
+          target.searchParams.set('v', '0');
+          sessionStorage.setItem('test-rejoin', 'rejected');
+        }
+        super(target, protocols);
+      }
+    };
+  });
   await editor.getByRole('button', { name: 'Restart room', exact: true }).click();
   await expect(editor).toBeHidden();
   await expect(renamed.getByRole('button', { name: 'Configure', exact: true })).toBeDisabled();
@@ -156,6 +171,8 @@ test('desktop room editor keeps drafts, renames a live match and limits pending 
     timeout: 20000,
   });
   await expect(game.locator('#online-menu')).toHaveAttribute('data-state', 'Spectating');
+  expect(await game.evaluate(() => sessionStorage.getItem('test-rejoin'))).toBe('rejected');
+  await expect(page.getByText('UX renamed room: changes applied.', { exact: true })).toHaveCount(1);
   const matchURL = game.url();
   await page.screenshot({ path: 'output/playwright/management-rooms-desktop.png' });
   await page.getByRole('button', { name: 'Players & moderation', exact: true }).click();

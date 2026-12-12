@@ -38,7 +38,7 @@ func (s *Server) updateInfo() {
 	defer s.mu.Unlock()
 	s.info.Map = s.world.Arena.Name
 	s.info.Occupied = len(s.world.Players)
-	d := &registry.RoomDetails{MapID: s.world.Arena.ID, ScoreLimit: s.world.Rules.ScoreLimit, TimeLimitSeconds: s.world.Rules.TimeLimitTicks / gameconfig.TickHz}
+	d := registry.RoomDetails{MapID: s.world.Arena.ID, ScoreLimit: s.world.Rules.ScoreLimit, TimeLimitSeconds: s.world.Rules.TimeLimitTicks / gameconfig.TickHz}
 	for _, p := range s.world.Players {
 		switch {
 		case p.IsBot():
@@ -49,5 +49,8 @@ func (s *Server) updateInfo() {
 			d.Players++
 		}
 	}
-	s.info.Details = d
+	if s.info.Details == nil || *s.info.Details != d {
+		details := d
+		s.info.Details = &details
+	}
 }

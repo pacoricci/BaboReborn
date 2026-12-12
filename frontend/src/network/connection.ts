@@ -22,7 +22,6 @@ interface ConnectionHandlers {
   message(message: Delivery, now: number, time: AuthorityTime): void;
   closed(code: number, reason: string): void;
   invalid(error: unknown): void;
-  error(): void;
 }
 export class Connection {
   private readonly socket: WebSocket;
@@ -123,11 +122,11 @@ export class Connection {
         this.close(CLOSE.rejected, 'Invalid server message');
       }
     });
+    // Failed handshakes emit error before close. Decide recovery once, with the close code.
     this.socket.addEventListener('close', (event) => {
       this.stop();
       handlers.closed(event.code, event.reason);
     });
-    this.socket.addEventListener('error', () => handlers.error());
   }
   get connected(): boolean {
     return !this.stopped && this.authenticated && this.socket.readyState === WebSocket.OPEN;

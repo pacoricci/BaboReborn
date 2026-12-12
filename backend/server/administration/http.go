@@ -21,11 +21,9 @@ func (s *Service) Handler(next http.Handler) http.Handler {
 		}
 		if r.Method == "GET" && strings.HasPrefix(r.URL.Path, "/api/v1/rooms/") {
 			id := strings.TrimPrefix(r.URL.Path, "/api/v1/rooms/")
-			for _, room := range s.Rooms.Directory().Rooms {
-				if room.ID == id {
-					identity.JSON(w, http.StatusOK, room)
-					return
-				}
+			if room, ok := s.Rooms.Lookup(id); ok {
+				identity.JSON(w, http.StatusOK, room)
+				return
 			}
 			identity.Error(w, http.StatusNotFound, "room_not_found")
 			return
@@ -125,7 +123,7 @@ func (s *Service) Handler(next http.Handler) http.Handler {
 				return
 			}
 			var id string
-			id, err = s.createRoom(r.Context(), who.Subject, current, input.Config)
+			id, err = s.createRoom(r.Context(), who.Subject, current, input.Config.WithDefaults())
 			if err == nil {
 				d := s.Rooms.Directory()
 				d.CreatedRoomID = id
@@ -153,7 +151,7 @@ func (s *Service) Handler(next http.Handler) http.Handler {
 					identity.Error(w, http.StatusBadRequest, "confirmation_required")
 					return
 				}
-				op, err = s.scheduleRoom(r.Context(), who.Subject, current, id, input.Config, false, who.Session)
+				op, err = s.scheduleRoom(r.Context(), who.Subject, current, id, input.Config.WithDefaults(), false, who.Session)
 			} else {
 				var input struct {
 					Confirm bool `json:"confirm"`
@@ -323,11 +321,12 @@ func (s *Service) read(w http.ResponseWriter, r *http.Request, who transport.Ide
 			identity.Error(w, http.StatusNotFound, "room_not_found")
 			return
 		}
-		if err != nil {
+		var config hosting.Config
+		if err != nil || json.Unmarshal([]byte(raw), &config) != nil {
 			identity.Error(w, http.StatusServiceUnavailable, errStorageRead.Error())
 			return
 		}
-		identity.JSON(w, http.StatusOK, json.RawMessage(raw))
+		identity.JSON(w, http.StatusOK, config.WithDefaults())
 	default:
 		identity.Error(w, http.StatusNotFound, "endpoint_not_found")
 	}

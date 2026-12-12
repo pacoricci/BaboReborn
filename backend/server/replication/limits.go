@@ -23,7 +23,7 @@ func DefaultLimits() Limits {
 		ReliableBytes: 6 << 20, ReliableRecords: 16384, Controls: 32,
 		WindowBytes: 3 << 20, WindowFrames: 32, ControlReserveBytes: 2 << 20, ControlReserveFrames: 2,
 		EventBatchBytes: 64 << 10, EventBatchRecords: 256, EventBytes: 4096, CueBytes: 64 << 10, ProbeBytes: 4096,
-		ReliableAge: 5 * time.Second, StallAge: 5 * time.Second, CueAge: 250 * time.Millisecond, ProbeAge: time.Second,
+		ReliableAge: 5 * time.Second, StallAge: 5 * time.Second, CueAge: DefaultCueAge, ProbeAge: time.Second,
 	}
 }
 

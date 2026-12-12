@@ -151,7 +151,13 @@ func (r *Remote) Rotation(ctx context.Context, ids []string) ([]maps.Arena, erro
 	// One bounded preparation covers the whole rotation, never the simulation loop.
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
+	// Repeated slots share a verified download only within this preparation.
+	prepared := make(map[string]int, len(ids))
 	for _, id := range ids {
+		if index, ok := prepared[id]; ok {
+			arenas = append(arenas, arenas[index].Clone())
+			continue
+		}
 		var info *MapInfo
 		for i := range r.Catalog.Maps {
 			if r.Catalog.Maps[i].ID == id {
@@ -179,6 +185,7 @@ func (r *Remote) Rotation(ctx context.Context, ids []string) ([]maps.Arena, erro
 		if err = r.Catalog.ValidateMap(a); err != nil {
 			return nil, err
 		}
+		prepared[id] = len(arenas)
 		arenas = append(arenas, a)
 	}
 	return arenas, nil

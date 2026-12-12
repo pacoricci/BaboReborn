@@ -40,18 +40,32 @@ func (s *Server) Stats() Stats {
 	for k, n := range s.stats.DeliveryDisconnects {
 		v.DeliveryDisconnects[k] = n
 	}
-	v.TickMicros = append([]float64(nil), v.TickMicros...)
-	v.SnapshotMicros = append([]float64(nil), v.SnapshotMicros...)
-	v.WakeLagMicros = append([]float64(nil), v.WakeLagMicros...)
+	v.TickMicros = chronological(v.TickMicros, v.Ticks)
+	v.SnapshotMicros = chronological(v.SnapshotMicros, v.Snapshots)
+	v.WakeLagMicros = chronological(v.WakeLagMicros, v.Wakes)
 	return v
 }
 
-func timing(samples []float64, duration time.Duration) []float64 {
-	samples = append(samples, float64(duration.Nanoseconds())/1000)
-	if len(samples) > retainedTimingSamples {
-		samples = samples[len(samples)-retainedTimingSamples:]
+// The cumulative counter is also the ring cursor. Only readers pay for
+// copying the history into chronological order.
+func timing(samples []float64, count int, duration time.Duration) []float64 {
+	micros := float64(duration.Nanoseconds()) / 1000
+	if len(samples) < retainedTimingSamples {
+		return append(samples, micros)
 	}
+	samples[(count-1)%retainedTimingSamples] = micros
 	return samples
+}
+
+func chronological(samples []float64, count int) []float64 {
+	if len(samples) == 0 {
+		return nil
+	}
+	start := count % len(samples)
+	out := make([]float64, len(samples))
+	n := copy(out, samples[start:])
+	copy(out[n:], samples[:start])
+	return out
 }
 
 func (s *Server) recordWake(batch clockBatch) {
@@ -67,7 +81,7 @@ func (s *Server) recordWake(batch clockBatch) {
 		s.stats.DroppedWallTicks += batch.dropped
 		s.stats.DroppedWallSeconds += (time.Duration(batch.dropped) * tickPeriod).Seconds()
 	}
-	s.stats.WakeLagMicros = timing(s.stats.WakeLagMicros, batch.lag)
+	s.stats.WakeLagMicros = timing(s.stats.WakeLagMicros, s.stats.Wakes, batch.lag)
 }
 
 func (s *Server) recordStep(duration time.Duration, catchUp bool, snapshotTime *time.Duration) {
@@ -77,10 +91,10 @@ func (s *Server) recordStep(duration time.Duration, catchUp bool, snapshotTime *
 	if catchUp {
 		s.stats.CatchUpTicks++
 	}
-	s.stats.TickMicros = timing(s.stats.TickMicros, duration)
+	s.stats.TickMicros = timing(s.stats.TickMicros, s.stats.Ticks, duration)
 	if snapshotTime != nil {
 		s.stats.Snapshots++
-		s.stats.SnapshotMicros = timing(s.stats.SnapshotMicros, *snapshotTime)
+		s.stats.SnapshotMicros = timing(s.stats.SnapshotMicros, s.stats.Snapshots, *snapshotTime)
 	}
 }
 

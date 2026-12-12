@@ -133,6 +133,64 @@ func TestRemoveRetiresInFlightRoomAdmission(t *testing.T) {
 	}
 }
 
+func TestCommittedRetirementDetachesUnresponsiveOwner(t *testing.T) {
+	m := New(t.Context(), nil, nil, 1)
+	// No owner is receiving commands, so even delivery cannot complete.
+	old := transport.New(match.MustNew(testcontent.Map("yard")), 2, nil)
+	handler, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	m.rooms["one"] = &room{server: old, cancel: cancel}
+	expired, expire := context.WithCancel(t.Context())
+	expire()
+	if err := m.Remove(expired, "one", true); err != nil {
+		t.Fatal(err)
+	}
+	if handler.Err() == nil || len(m.Directory().Rooms) != 0 {
+		t.Fatal("committed restart left the old handler active")
+	}
+	if err := m.Install("one", transport.New(match.MustNew(testcontent.Map("yard")), 2, nil)); err != nil {
+		t.Fatal("replacement could not take the committed slot", err)
+	}
+}
+
+func TestStoppedRoomRemainsManageableWithoutBlockingOtherRooms(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	m := New(ctx, nil, nil, 2)
+	for _, id := range []string{"one", "two"} {
+		if err := m.Install(id, transport.New(match.MustNew(testcontent.Map("yard")), 2, nil)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := m.rooms["one"]
+	old.cancel()
+	for !old.server.Stopped() {
+		select {
+		case <-ctx.Done():
+			t.Fatal("room did not stop")
+		case <-time.After(time.Millisecond):
+		}
+	}
+	if _, ok := m.Lookup("one"); ok {
+		t.Fatal("public lookup returned a stopped room")
+	}
+	if _, ok := m.Lookup("two"); !ok || len(m.Directory().Rooms) != 2 {
+		t.Fatal("lost live or administratively recoverable room")
+	}
+	if _, err := m.Participants(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Apply(ctx, transport.Administration{Action: transport.Disconnect}); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.NotifyRoom(ctx, "one", transport.Notice{Action: transport.NoticeClose}); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Remove(ctx, "one", false); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestAdministrativeDisconnectKeepsRoomOpen(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()

@@ -102,6 +102,8 @@ fi
 
 mkdir -p "$STATE"
 mkdir "$STATE/lock" 2>/dev/null || die "Another deployment holds $PWD/$STATE/lock"
+# The full cleanup handler needs a valid staging directory.
+trap 'rmdir "$STATE/lock"' EXIT
 work=$(mktemp -d "$STATE/stage.XXXXXX")
 stopped=false
 switched=false
@@ -232,7 +234,11 @@ done
 
 # The server atomically checks live connections and closes admission. Unknown
 # outcomes defer to the next run; older servers require a manual bootstrap update.
-if $follow && was_running server; then
+if $follow; then
+  if ! was_running server; then
+    log "$tag waits: the server must be running to verify empty rooms"
+    exit 0
+  fi
   drain_attempted=true
   if ! drain_status=$(update_admission POST); then
     log "$tag waits: could not verify empty rooms"

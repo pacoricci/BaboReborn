@@ -43,13 +43,14 @@ async function fixture(
     { id: 'yard', name: 'The Yard', ctf: false },
     { id: 'flags', name: 'Flags', ctf: true },
   ],
+  managedRooms: ManagementData['directory']['rooms'] = [],
 ) {
   let data: ManagementData = {
     identity: { subject: 'account:owner', role, expired: false, central: '' },
     directory: {
       schema: 1,
       maxRooms: 8,
-      rooms: [],
+      rooms: managedRooms,
       maps,
     },
   };
@@ -149,6 +150,40 @@ void test('renaming a room sends only metadata without restart confirmation or a
   assert.deepEqual(app.state.roomOperations, {});
   app.dispose();
 });
+void test('a stopped room can restart with unchanged settings after confirmation', async () => {
+  const { app, calls } = await fixture({}, 'owner', undefined, [
+    {
+      id: roomID,
+      stopped: true,
+      info: {
+        schema: 1,
+        name: config.name,
+        mode: config.mode,
+        capacity: config.capacity,
+        occupied: 1,
+        map: 'Yard',
+        protocol: 1,
+        profile: 'f'.repeat(64),
+        details: {
+          players: 0,
+          bots: 1,
+          spectators: 0,
+          mapId: 'yard',
+          scoreLimit: 50,
+          timeLimitSeconds: 1800,
+        },
+      },
+    },
+  ]);
+  await app.edit(roomID);
+  assert.equal(app.state.editor?.stopped, true);
+  assert.equal(await app.saveRoom(config, false), false);
+  assert.deepEqual(calls, []);
+  assert.equal(await app.saveRoom(config, true), true);
+  assert.deepEqual(calls, [{ id: roomID, config }]);
+  app.dispose();
+});
+
 void test('closing or leaving an editor prevents a delayed response from reopening it', async () => {
   const pending = deferred<RoomConfig>();
   const { app } = await fixture({ room: () => pending.promise });
@@ -192,8 +227,8 @@ void test('room restart requires confirmation, serializes writes and observes au
   pending.resolve({ id: 'op', deadlineAt, status: 'pending' });
   assert.equal(await save, true);
   assert.equal(app.state.editor, null);
-  assert.equal(app.state.roomOperations[roomID]?.pending, false);
-  assert.match(app.state.roomOperations[roomID].message, /changes applied/);
+  assert.equal(app.state.roomOperations[roomID], undefined);
+  assert.match(app.state.message, /changes applied/);
   app.dispose();
 });
 void test('role changes remove privileged editor state and forbid newly unauthorized commands', async () => {

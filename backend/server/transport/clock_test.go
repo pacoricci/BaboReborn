@@ -120,6 +120,9 @@ func (r *controlledOwner) wake(t *testing.T, elapsed time.Duration, expectedStep
 
 func TestOwnerUsesConsumedTimeAndReportsDroppedWallDebt(t *testing.T) {
 	r := startControlledOwner(t, match.MustNew(testcontent.Map("yard")))
+	if err := r.server.join(r.ctx, &peer{connection: "observer", cancel: func() {}}, Identity{}); err != nil {
+		t.Fatal(err)
+	}
 	r.wake(t, tickPeriod/2, 0)
 	r.wake(t, tickPeriod-tickPeriod/2, 1)
 	r.wake(t, tickPeriod*6, 6)
@@ -140,6 +143,80 @@ func TestOwnerUsesConsumedTimeAndReportsDroppedWallDebt(t *testing.T) {
 	owned := r.server.Stats()
 	if owned.TickMicros[0] < 0 || owned.SnapshotMicros[0] < 0 || owned.WakeLagMicros[0] < 0 {
 		t.Fatal("metrics leaked timing buffers")
+	}
+}
+
+func TestUnwatchedRoomKeepsPlayingUntilFirstInstallation(t *testing.T) {
+	world := match.MustNew(testcontent.Map("yard"))
+	world.Rules.TimeLimitTicks = 1 // The first wake must also transfer an intermission event.
+	if _, err := world.AddBot(bots.NewSimple(bots.Standard(), 9109), navigation.New(world.Geometry.Grid)); err != nil {
+		t.Fatal(err)
+	}
+	world.Cues = []match.Cue{{ID: 1, Tick: 0, Round: 1, Kind: "explosion"}}
+	r := startControlledOwner(t, world)
+	r.wake(t, tickPeriod*match.SnapshotEvery, match.SnapshotEvery)
+	if stats := r.server.Stats(); stats.Snapshots != 0 || len(stats.SnapshotMicros) != 0 {
+		t.Fatal("captured snapshots without recipients", stats)
+	}
+	if world.EventCut() == 0 || len(world.Cues) != 0 || r.server.Info().Details.Bots != 1 {
+		t.Fatal("unwatched room lost events, retained cues or lost directory information")
+	}
+	p := &peer{connection: "first", cancel: func() {}}
+	if err := r.server.join(r.ctx, p, Identity{}); err != nil {
+		t.Fatal(err)
+	}
+	got := r.server.deliver(r.ctx, deliveryRequest{peer: p})
+	if got.err != nil || got.packet == nil || got.packet.Kind != replication.Installation {
+		t.Fatal("first peer did not receive an installation", got.err)
+	}
+	var frame struct{ Body installation }
+	if err := json.Unmarshal(got.packet.Data, &frame); err != nil || frame.Body.Tick != match.SnapshotEvery || frame.Body.EventCut != world.EventCut() {
+		t.Fatal("stale installation", err, frame.Body.Tick, frame.Body.EventCut)
+	}
+	r.wake(t, tickPeriod*match.SnapshotEvery, match.SnapshotEvery)
+	if r.server.Stats().Snapshots != 1 || r.server.Info().Details.Spectators != 1 {
+		t.Fatal("capture did not resume for the first recipient")
+	}
+}
+
+// Measure one snapshot interval. The administration round trip is a barrier
+// so the owner completes every tick before the benchmark advances its clock.
+func BenchmarkUnwatchedRoom(b *testing.B) {
+	for _, tc := range []struct {
+		name string
+		bots int
+	}{{"empty", 0}, {"eightBots", 8}} {
+		b.Run(tc.name, func(b *testing.B) {
+			world := match.MustNew(testcontent.Map("yard"))
+			nav := navigation.New(world.Geometry.Grid)
+			for i := range tc.bots {
+				if _, err := world.AddBot(bots.NewSimple(bots.Standard(), uint32(9109+i)), nav); err != nil {
+					b.Fatal(err)
+				}
+			}
+			s := New(world, 16, nil)
+			wakes := make(chan time.Time)
+			var elapsed atomic.Int64
+			now := func() time.Time { return time.Unix(1000, elapsed.Load()) }
+			go s.run(b.Context(), wakes, now)
+			defer func() { close(wakes); <-s.done }()
+			syncOwner := func() {
+				if _, err := s.Apply(b.Context(), Administration{Action: ListParticipants}); err != nil {
+					b.Fatal(err)
+				}
+			}
+			syncOwner()
+			b.ReportAllocs()
+			for b.Loop() {
+				elapsed.Add(int64(match.SnapshotEvery * tickPeriod))
+				select {
+				case wakes <- now():
+				case <-s.done:
+					b.Fatal("room stopped during benchmark")
+				}
+				syncOwner()
+			}
+		})
 	}
 }
 
@@ -232,12 +309,25 @@ func TestCatchUpPreservesInputReleaseAndTimeout(t *testing.T) {
 }
 
 func TestTimingBuffersRemainBoundedAndChronological(t *testing.T) {
-	var samples []float64
-	for i := 0; i < retainedTimingSamples+40; i++ {
-		samples = timing(samples, time.Duration(i)*time.Microsecond)
+	s := &Server{}
+	const count = 2*retainedTimingSamples + 40
+	for i := range count {
+		duration := time.Duration(i) * time.Microsecond
+		s.recordStep(duration, false, nil)
+		if i%2 == 0 {
+			s.recordWake(clockBatch{lag: duration})
+		}
 	}
-	if len(samples) != retainedTimingSamples || samples[0] != 40 || samples[len(samples)-1] != retainedTimingSamples+39 {
-		t.Fatal("timing retention changed")
+	stats := s.Stats()
+	for stride, samples := range map[int][]float64{1: stats.TickMicros, 2: stats.WakeLagMicros} {
+		if len(samples) != retainedTimingSamples {
+			t.Fatal("timing retention changed", len(samples))
+		}
+		for i, sample := range samples {
+			if sample != float64(count-(len(samples)-i)*stride) {
+				t.Fatal("out of order", stride, i, sample)
+			}
+		}
 	}
 }
 

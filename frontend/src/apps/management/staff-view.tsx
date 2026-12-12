@@ -60,8 +60,9 @@ export function Staff(props: { app: StaffApplication; active: boolean }) {
     action(): Promise<boolean>;
   } | null>(null);
   const blocked = () => state.busy || state.accessBlocked || (!data() && state.loading);
-  const rooms = () =>
-    [...(state.rooms?.directory.rooms ?? [])].sort((a, b) => a.id.localeCompare(b.id));
+  const rooms = createMemo(() =>
+    [...(state.rooms?.directory.rooms ?? [])].sort((a, b) => a.id.localeCompare(b.id)),
+  );
   const people = () => data()?.people ?? [];
   const roomName = (id: string) =>
     rooms().find((room) => room.id === id)?.info.name ?? 'Unavailable room';
@@ -225,7 +226,9 @@ export function Staff(props: { app: StaffApplication; active: boolean }) {
                               <td>{MODE_NAMES[room().info.mode]}</td>
                               <td>{room().info.map}</td>
                               <td>
-                                {room().info.occupied} / {room().info.capacity}
+                                {room().stopped
+                                  ? 'Stopped'
+                                  : `${room().info.occupied} / ${room().info.capacity}`}
                               </td>
                               <td>
                                 <div class="inline-actions">
@@ -245,7 +248,9 @@ export function Staff(props: { app: StaffApplication; active: boolean }) {
                                       const name = room().info.name;
                                       confirm(
                                         `Close ${name}`,
-                                        `Close this room after a 10-second warning? ${room().info.occupied} slots are occupied. Players return to the room list. The room configuration will be removed.`,
+                                        room().stopped
+                                          ? 'Remove this stopped room and its configuration?'
+                                          : `Close this room after a 10-second warning? ${room().info.occupied} slots are occupied. Players return to the room list. The room configuration will be removed.`,
                                         () => {
                                           setConfirmation(null);
                                           return props.app.closeRoom(id);

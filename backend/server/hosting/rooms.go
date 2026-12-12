@@ -4,6 +4,7 @@ package hosting
 import (
 	"context"
 	"fmt"
+	"log"
 	"net/http"
 	"strings"
 	"sync"
@@ -28,14 +29,27 @@ type Config struct {
 	ForceRespawn     bool     `json:"forceRespawn"`
 }
 
+// Older configurations omit the mode. Expose the same default as the match.
+func (c Config) WithDefaults() Config {
+	if c.Mode == "" {
+		c.Mode = match.ModeDM
+	}
+	return c
+}
+
+type ConfigError string
+
+func (e ConfigError) Error() string { return string(e) }
+
 type MapInfo struct {
 	CTF  bool   `json:"ctf"`
 	ID   string `json:"id"`
 	Name string `json:"name"`
 }
 type RoomInfo struct {
-	ID   string               `json:"id"`
-	Info transport.ServerInfo `json:"info"`
+	ID      string               `json:"id"`
+	Info    transport.ServerInfo `json:"info"`
+	Stopped bool                 `json:"stopped,omitempty"`
 }
 
 const DirectorySchemaVersion = 1
@@ -108,6 +122,9 @@ func (m *Manager) Install(id string, s *transport.Server) error {
 	go s.Run(ctx)
 	return nil
 }
+
+// Remove applies an already committed close or restart. The timeout bounds
+// graceful shutdown, not whether the old room leaves the directory.
 func (m *Manager) Remove(ctx context.Context, id string, restart bool) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -119,23 +136,23 @@ func (m *Manager) Remove(ctx context.Context, id string, restart bool) error {
 	if restart {
 		code, reason = transport.CloseRoomRestarted, transport.ReasonRoomRestarted
 	}
-	if _, err := r.server.Apply(ctx, transport.Administration{Action: transport.Retire, Code: code, Reason: reason}); err != nil && !r.server.Retiring() {
-		return err
-	}
-	// Once retirement was delivered, a cancelled caller cannot leave a
-	// permanently closed room in the directory. The old handler has its own
-	// bounded shutdown even if the owner never acknowledges this command.
 	delete(m.rooms, id)
-	// Allow Close's bounded handshake to finish before cancelling the old handler.
-	// The world is already empty; the replacement can start immediately.
-	time.AfterFunc(6*time.Second, r.cancel)
+	if _, err := r.server.Apply(ctx, transport.Administration{Action: transport.Retire, Code: code, Reason: reason}); err != nil && !r.server.Retiring() {
+		if !r.server.Stopped() {
+			log.Printf("Room %s forced shutdown after retirement failed: %v", id, err)
+		}
+		r.cancel()
+	} else {
+		// Allow the bounded WebSocket close handshake to finish.
+		time.AfterFunc(6*time.Second, r.cancel)
+	}
 	return nil
 }
 func (m *Manager) Apply(ctx context.Context, command transport.Administration) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, r := range m.rooms {
-		if _, err := r.server.Apply(ctx, command); err != nil {
+		if _, err := r.server.Apply(ctx, command); err != nil && !r.server.Stopped() {
 			return err
 		}
 	}
@@ -149,6 +166,10 @@ func (m *Manager) NotifyRoom(ctx context.Context, id string, notice transport.No
 		return fmt.Errorf("room not found")
 	}
 	_, err := r.server.Apply(ctx, transport.Administration{Action: transport.Notify, Notice: notice})
+	if r.server.Stopped() {
+		// There are no recipients, and staff must still be able to restart it.
+		return nil
+	}
 	return err
 }
 func (m *Manager) Rename(id, name string) error {
@@ -173,6 +194,9 @@ func (m *Manager) Participants(ctx context.Context) ([]Participant, error) {
 	all := []Participant{}
 	for id, r := range m.rooms {
 		people, err := r.server.Apply(ctx, transport.Administration{Action: transport.ListParticipants})
+		if r.server.Stopped() {
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -182,12 +206,22 @@ func (m *Manager) Participants(ctx context.Context) ([]Participant, error) {
 	}
 	return all, nil
 }
+func (m *Manager) Lookup(id string) (RoomInfo, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	r := m.rooms[id]
+	if r == nil || r.server.Stopped() {
+		return RoomInfo{}, false
+	}
+	return RoomInfo{ID: id, Info: r.server.Info()}, true
+}
+
 func (m *Manager) Directory() Directory {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	d := Directory{Schema: DirectorySchemaVersion, Rooms: []RoomInfo{}, Maps: m.catalog, MaxRooms: m.maxRooms}
 	for id, r := range m.rooms {
-		d.Rooms = append(d.Rooms, RoomInfo{ID: id, Info: r.server.Info()})
+		d.Rooms = append(d.Rooms, RoomInfo{ID: id, Info: r.server.Info(), Stopped: r.server.Stopped()})
 	}
 	return d
 }
@@ -223,23 +257,23 @@ func (m *Manager) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	room.handler.ServeHTTP(w, r)
 }
 func (m *Manager) Validate(c Config) error {
-	if c.Mode != "" && !match.ValidMode(c.Mode) {
-		return fmt.Errorf("unknown game mode")
+	if !match.ValidMode(c.WithDefaults().Mode) {
+		return ConfigError("invalid_room_mode")
 	}
 	if len(strings.TrimSpace(c.Name)) == 0 || len(utf16.Encode([]rune(c.Name))) > 60 || strings.ContainsAny(c.Name, "\r\n\t") {
-		return fmt.Errorf("use a room name of 1–60 characters")
+		return ConfigError("invalid_room_name")
 	}
 	if c.Capacity < 2 || c.Capacity > 16 {
-		return fmt.Errorf("choose 2–16 total slots")
+		return ConfigError("invalid_room_capacity")
 	}
 	if c.Bots < 0 || c.Bots >= c.Capacity {
-		return fmt.Errorf("bots must leave at least one human slot")
+		return ConfigError("invalid_bot_count")
 	}
 	if c.ScoreLimit < 0 || c.ScoreLimit > 1000 || c.TimeLimitMinutes < 0 || c.TimeLimitMinutes > 180 || c.RespawnSeconds < 0 || c.RespawnSeconds > 30 {
-		return fmt.Errorf("use 0–1000 points, 0–180 minutes and 0–30 seconds for respawn")
+		return ConfigError("invalid_room_limits")
 	}
 	if len(c.Rotation) == 0 || len(c.Rotation) > 16 {
-		return fmt.Errorf("choose 1–16 maps in rotation")
+		return ConfigError("invalid_rotation_length")
 	}
 	for _, id := range c.Rotation {
 		found := false
@@ -250,7 +284,7 @@ func (m *Manager) Validate(c Config) error {
 			}
 		}
 		if !found {
-			return fmt.Errorf("map is unknown or incompatible with this mode")
+			return ConfigError("unknown_or_incompatible_map")
 		}
 	}
 	return nil

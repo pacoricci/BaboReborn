@@ -22,10 +22,25 @@ func (w *World) botObjective(p *Player) *core.Vec2 {
 		if own.State != "home" {
 			goal = own.Position
 		}
-	} else if own.State != "home" && p.ID%2 == 0 {
+	} else if own.State != "home" && w.recoversFlag(p) {
 		goal = own.Position
 	} else if enemy.Carrier != 0 {
 		goal = w.teamBase(p.Team).Base
 	}
 	return &goal
+}
+
+// Automatic team assignment already alternates player IDs. Give the first
+// bot on each team recovery duty, then alternate within that team.
+func (w *World) recoversFlag(p *Player) bool {
+	recovering := true
+	for _, other := range w.Players {
+		if other == p {
+			break
+		}
+		if other.Team == p.Team && other.IsBot() {
+			recovering = !recovering
+		}
+	}
+	return recovering
 }

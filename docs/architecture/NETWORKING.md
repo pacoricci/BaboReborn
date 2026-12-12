@@ -6,7 +6,9 @@ outcomes. Central stays outside the combat path.
 ## Timing and input
 
 The authority runs at **120 ticks/s** and captures snapshots every four ticks
-(**30 captures/s**). Capture, delivery, and rendering have separate cadences. See
+(**30 captures/s**) while clients are connected. Unwatched rooms keep simulating
+and updating discovery. The first client receives a fresh installation.
+Capture, delivery, and rendering have separate cadences. See
 [authority timing](../../backend/gameconfig/timing.go), its
 [browser mirror](../../frontend/src/core/timing.ts), and
 [capture timing](../../backend/server/match/timing.go).

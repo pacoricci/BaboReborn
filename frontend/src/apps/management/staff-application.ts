@@ -47,6 +47,7 @@ export interface StaffData {
 export interface RoomEditor {
   id: string;
   config: RoomConfig;
+  stopped?: boolean;
 }
 export interface StaffPorts {
   load(manage: boolean, signal: AbortSignal): Promise<StaffData>;
@@ -187,7 +188,10 @@ export function createStaff(rooms: ManagementContext, ports: StaffPorts, client:
             respawnSeconds: 5,
             forceRespawn: false,
           };
-      if (!lifetime.signal.aborted) update({ editor: { id, config }, editorLoading: false });
+      if (!lifetime.signal.aborted) {
+        const stopped = state.rooms?.directory.rooms.some((room) => room.id === id && room.stopped);
+        update({ editor: { id, config, ...(stopped && { stopped }) }, editorLoading: false });
+      }
     } catch (error) {
       if (!isCancelledError(error) && !lifetime.signal.aborted)
         update({
@@ -231,8 +235,10 @@ export function createStaff(rooms: ManagementContext, ports: StaffPorts, client:
         if (result.status === 'failed')
           throw new Error(result.error?.replaceAll('_', ' ') ?? 'Operation cancelled.');
         if (result.status === 'applied') {
-          roomProgress(id, false, `${name}: changes applied.`);
-          update({ message: `${name}: changes applied.` });
+          // A closed room loses its row. Announce completion once at page level.
+          const remaining = { ...state.roomOperations };
+          delete remaining[id];
+          update({ roomOperations: remaining, message: `${name}: changes applied.` });
           await rooms.refresh();
           await refresh();
           return true;
@@ -252,7 +258,8 @@ export function createStaff(rooms: ManagementContext, ports: StaffPorts, client:
       async () => {
         const error = validateRoom(config);
         if (error) throw new Error(error);
-        const restart = !!editor!.id && roomRulesChanged(editor!.config, config);
+        const restart =
+          !!editor!.id && (editor!.stopped || roomRulesChanged(editor!.config, config));
         if (restart && !confirmed) throw new Error('Confirm the room restart.');
         if (editor!.id && !restart) {
           await ports.renameRoom(editor!.id, config.name);
@@ -261,7 +268,7 @@ export function createStaff(rooms: ManagementContext, ports: StaffPorts, client:
         }
         if (lifetime.signal.aborted) return;
         closeEditor();
-        if (operation) roomProgress(editor!.id, true, 'Players notified. Restart scheduled.');
+        if (operation) roomProgress(editor!.id, true, 'Restart scheduled.');
         update({
           message: operation
             ? `${config.name}: restart scheduled.`
@@ -280,7 +287,7 @@ export function createStaff(rooms: ManagementContext, ports: StaffPorts, client:
     const name = state.rooms?.directory.rooms.find((room) => room.id === id)?.info.name ?? 'Room';
     const saved = await run(canManage() && !state.roomOperations[id]?.pending, async () => {
       operation = await ports.closeRoom(id);
-      if (!lifetime.signal.aborted) roomProgress(id, true, 'Players notified. Closing soon.');
+      if (!lifetime.signal.aborted) roomProgress(id, true, 'Closing soon.');
     });
     return saved && !!operation && watchRoom(id, name, operation);
   }

@@ -9,6 +9,7 @@ import (
 	"crypto/rsa"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"log"
@@ -275,16 +276,17 @@ func run() (err error) {
 		<-cleanupDone
 	}()
 	httpServer := &http.Server{Addr: fmt.Sprintf("127.0.0.1:%d", 18090+*offset), Handler: service.Handler(), ReadHeaderTimeout: 5 * time.Second}
+	shutdownDone := make(chan error, 1)
 	go func() {
-		<-ctx.Done()
-		if err := httpServer.Close(); err != nil {
-			log.Print(err)
-		}
+		lost := local.WaitForLeaseLoss(ctx)
+		cancel()
+		shutdownDone <- errors.Join(lost, httpServer.Close())
 	}()
 	log.Printf("Local OIDC fixture at %s (not a production identity provider)", origin)
 	err = httpServer.ListenAndServe()
+	cancel()
 	if err == http.ErrServerClosed {
-		return nil
+		err = nil
 	}
-	return err
+	return errors.Join(err, <-shutdownDone)
 }

@@ -9,7 +9,10 @@ const git = (args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' })
 let snapshot;
 try {
   git(['diff', '--cached', '--check']);
-  const changed = git(['diff', '--cached', '--name-only', '-z']).split('\0').filter(Boolean);
+  // Both ends of a rename can change which checks apply.
+  const changed = git(['diff', '--cached', '--no-renames', '--name-only', '-z'])
+    .split('\0')
+    .filter(Boolean);
   if (changed.length === 0) process.exit(0);
   const files = git(['diff', '--cached', '--name-only', '--diff-filter=ACMR', '-z'])
     .split('\0')
@@ -50,16 +53,27 @@ try {
       ...scripts.map((file) => `./${file}`),
     ]);
   }
+  const check = (file, args) => {
+    console.log(`Running ${[file, ...args].join(' ')}…`);
+    // Output is shown only on failure. Windows needs a shell to start npm.
+    execFileSync(file, args, {
+      cwd: snapshot,
+      encoding: 'utf8',
+      maxBuffer: 64 * 1024 * 1024,
+      shell: process.platform === 'win32',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+  };
   if (
     changed.some(
       (file) =>
         /\.tsx?$/.test(file) ||
+        /^frontend\/src\/apps\/portal\/[^/]+\.js$/.test(file) ||
         /(^|\/)tsconfig[^/]*\.json$/.test(file) ||
         /(^|\/)package(-lock)?\.json$/.test(file),
     )
   ) {
-    run('node_modules/typescript/bin/tsc', ['--noEmit']);
-    run('node_modules/typescript/bin/tsc', ['-p', 'scripts/checks/typescript/tsconfig.tools.json']);
+    check('npm', ['run', 'typecheck']);
   }
   const go = files.filter((file) => file.endsWith('.go'));
   if (go.length) {
@@ -78,20 +92,9 @@ try {
       }
       cpSync(join(root, path), join(snapshot, path), { recursive: true });
     }
-    const test = (file, args) => {
-      console.log(`Running ${[file, ...args].join(' ')}…`);
-      // Output is shown only on failure; Windows needs a shell to start npm.
-      execFileSync(file, args, {
-        cwd: snapshot,
-        encoding: 'utf8',
-        maxBuffer: 64 * 1024 * 1024,
-        shell: process.platform === 'win32',
-        stdio: ['ignore', 'pipe', 'pipe'],
-      });
-    };
-    test('npm', ['test']);
+    check('npm', ['test']);
     // -trimpath lets Go reuse cached results across snapshot directories.
-    if (goInputs) test('go', ['test', '-trimpath', './...']);
+    if (goInputs) check('go', ['test', '-trimpath', './...']);
   }
   console.log('Staged checks passed.');
 } catch (error) {

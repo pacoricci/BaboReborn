@@ -45,6 +45,7 @@ case "$1" in
     [ "$FAKE_PS_FAILURE" = 1 ] && exit 1
     for service in $FAKE_EXISTING; do
       case " $FAKE_RUNNING " in *" $service "*) state=running ;; *) state=exited ;; esac
+      if [ "$service" = server ] && [ -n "$FAKE_SERVER_STATE" ]; then state=$FAKE_SERVER_STATE; fi
       echo "$service:$state"
     done ;;
   cp) echo "copy of $2" > "$3" ;;
@@ -145,6 +146,7 @@ function fixture(
     FAKE_DRAIN_STATUS: '204',
     FAKE_DRAIN_FAILURE: '',
     FAKE_PS_FAILURE: '',
+    FAKE_SERVER_STATE: '',
   };
   return {
     install,
@@ -161,6 +163,15 @@ function fixture(
 }
 
 const imageLines = (env) => env.split('\n').filter((line) => /^(CENTRAL|SERVER)_IMAGE=/.test(line));
+
+test('a failed staging directory creation releases the deployment lock', (t) => {
+  const f = fixture(t);
+  const mktemp = join(dirname(f.install), 'bin', 'mktemp');
+  writeFileSync(mktemp, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+  assert.notEqual(f.run().status, 0);
+  assert.equal(existsSync(join(f.install, '.deploy/lock')), false);
+  assert.deepEqual(f.calls(), []);
+});
 
 test('backs up the running release, then switches images and Compose files', (t) => {
   const f = fixture(t);
@@ -479,6 +490,18 @@ test('a follower defers when Docker cannot report whether the server is running'
   assert.ok(!f.calls().some((call) => /^compose (stop|up|exec|run|cp)/.test(call)));
   assert.equal(imageLines(f.read('.env'))[1], `SERVER_IMAGE=${OLD.server}`);
 });
+
+for (const state of ['restarting', 'paused', 'exited']) {
+  test(`a follower waits for a drain request while the server is ${state}`, (t) => {
+    const f = follower(t);
+    const result = f.follow({ FAKE_SERVER_STATE: state });
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stderr, /must be running to verify empty rooms/);
+    assert.ok(!f.calls().some((call) => /^compose (stop|up|exec|run|cp)/.test(call)));
+    assert.equal(f.read('compose.server.yaml'), 'old\n');
+    assert.equal(imageLines(f.read('.env'))[1], `SERVER_IMAGE=${OLD.server}`);
+  });
+}
 
 test('a manual deployment aborts when Docker cannot inspect service state', (t) => {
   const f = fixture(t);

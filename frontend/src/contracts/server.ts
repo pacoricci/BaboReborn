@@ -52,7 +52,7 @@ export interface RoomConfig {
 }
 export interface ManagedRoomDirectory {
   schema: 1;
-  rooms: { id: string; info: ServerInfo }[];
+  rooms: { id: string; info: ServerInfo; stopped?: boolean }[];
   maps: { id: string; name: string; ctf: boolean }[];
   maxRooms: number;
   createdRoomId?: string;

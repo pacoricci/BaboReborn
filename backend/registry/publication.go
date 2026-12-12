@@ -51,15 +51,20 @@ type Assignment struct {
 	Role    string `json:"role"`
 }
 type Publication struct {
-	Schema   int             `json:"schema"`
-	Nonce    string          `json:"nonce"`
-	ServerID string          `json:"serverId"`
-	Revision int64           `json:"revision"`
-	Rooms    []PublishedRoom `json:"rooms"`
-	Staff    []Assignment    `json:"staff"`
+	// Older publishers omit the revision of the catalog pinned at startup.
+	ContentRevision string          `json:"contentRevision,omitempty"`
+	Schema          int             `json:"schema"`
+	Nonce           string          `json:"nonce"`
+	ServerID        string          `json:"serverId"`
+	Revision        int64           `json:"revision"`
+	Rooms           []PublishedRoom `json:"rooms"`
+	Staff           []Assignment    `json:"staff"`
 }
 
 func (p Publication) Validate() error {
+	if p.ContentRevision != "" && !fingerprint.MatchString(p.ContentRevision) {
+		return fmt.Errorf("invalid_publication")
+	}
 	if p.Schema != PublicationSchemaVersion || !ValidID(p.ServerID) || p.Revision < 1 || p.Rooms == nil || p.Staff == nil || len(p.Rooms) > 32 {
 		return fmt.Errorf("invalid_publication")
 	}

@@ -41,7 +41,6 @@ interface ConnectionEvents {
   message(message: Delivery, now: number, time: AuthorityTime): void;
   invalid(error: unknown): void;
   closed(code: number, reason: string): void;
-  error(): void;
 }
 interface LifecycleOptions<Renderer extends ArenaScene> {
   now: () => number;
@@ -99,14 +98,13 @@ export class OnlineLifecycle<Renderer extends ArenaScene> {
         if (this.disposed || this.failure) return;
         if (this.options.closed?.(code, reason)) return;
         this.fail(
-          code === 1013
+          code === CLOSE.roomFull
             ? 'Room full. Retry when a slot is available.'
             : !this.session
               ? 'Could not enter this room. Retry the connection.'
               : `Connection closed${reason ? `: ${reason}` : ''}. Reconnect to this room.`,
         );
       },
-      error: () => this.fail('Could not reach this game server. Retry the connection.'),
     });
   }
 

@@ -6,10 +6,14 @@ import { mountEditor } from './screen';
 import './style.css';
 
 void startWithContent(async () => {
-  const maps = await Promise.all(
+  // Catalog maps are optional starting points for a new document.
+  const downloadsByMap = await Promise.allSettled(
     currentContent()
       .maps.filter((m) => !m.ctf)
       .map(loadMap),
+  );
+  const maps = downloadsByMap.flatMap((result) =>
+    result.status === 'fulfilled' ? [result.value] : [],
   );
   const downloads = new Map<string, ReturnType<typeof setTimeout>>();
   const events = new AbortController();
@@ -36,6 +40,7 @@ void startWithContent(async () => {
       };
     },
   });
+  if (maps.length < downloadsByMap.length) app.notice('Some maps could not load. Reload to retry.');
   const ui = mountEditor(document.getElementById('editor-root')!, app, roomsPath());
   window.addEventListener(
     'beforeunload',

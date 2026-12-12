@@ -27,6 +27,9 @@ test('a second account tab replaces the first and normal re-entry remains availa
   await page.getByRole('button', { name: 'Create room', exact: true }).click();
   const editor = page.getByRole('dialog');
   await editor.getByLabel('Name', { exact: true }).fill('Account re-entry');
+  // One human slot makes a replacement depend on authenticated admission.
+  await editor.getByLabel('Total slots', { exact: true }).fill('2');
+  await editor.getByLabel('Bots', { exact: true }).fill('1');
   await editor.getByRole('button', { name: 'Save room', exact: true }).click();
   await expect(editor).toBeHidden();
   const managementURL = page.url();

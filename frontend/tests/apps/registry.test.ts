@@ -23,6 +23,10 @@ const server: Server = {
   transferAccepted: false,
 };
 
+void test('an online host with outdated content needs a restart', () => {
+  assert.equal(serverState({ ...server, contentChanged: true }), 'Restart to load new content');
+});
+
 void test('pairing codes retain the server expiry instead of starting a new browser lifetime', async (t) => {
   const now = Date.now();
   const expiresAt = new Date(now + 120000).toISOString();
