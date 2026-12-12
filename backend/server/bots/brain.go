@@ -6,15 +6,23 @@ import "baboreborn/backend/core"
 // Observation contains owned values, never pointers into authoritative state.
 // Opponents contains only currently visible living rivals, whether human or bot.
 type Observation struct {
-	Objective *core.Vec2
+	Objective *Objective
 	Time      float64
 	Self      core.Player
 	HP        float64
 	Opponents []Opponent
 }
-type Opponent struct {
-	ID       int
+
+// A zero radius requires touching the point. A positive radius [cells] leaves
+// room to manoeuvre while covering a teammate or an area.
+type Objective struct {
 	Position core.Vec2
+	Radius   float64
+}
+type Opponent struct {
+	ID          int
+	Position    core.Vec2
+	CarriesFlag bool
 }
 
 // Navigator exposes static geometry queries, not player locations or match state.

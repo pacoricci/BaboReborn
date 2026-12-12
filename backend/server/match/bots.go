@@ -18,6 +18,8 @@ type botController struct {
 	navigation         bots.Navigator
 	life, nextDecision int
 	input              core.Input
+	duty               flagDuty
+	objective          bots.Objective
 }
 
 // AddBot is a composition-time operation, or must run on the world's owner.
@@ -44,10 +46,18 @@ func (w *World) AddBot(brain bots.Brain, navigation bots.Navigator) (*Player, er
 	return p, nil
 }
 
-// Perception is sampled before any actor moves this tick. Only copied visible
-// positions cross the brain boundary; no hidden HP, inputs, seed or live pointers.
+// Sample before anyone moves. Only copied objectives and visible opponents
+// cross the brain boundary. No hidden HP, inputs, seeds or live pointers.
 func (w *World) observeBot(p *Player) bots.Observation {
-	opponents := make([]bots.Opponent, 0, MaxPlayers-1)
+	o := bots.Observation{Time: float64(w.Tick) * gameconfig.TickSeconds, Self: p.State, HP: p.HP}
+	carrierID := 0
+	if w.Rules.Mode == ModeCTF {
+		objective := p.bot.objective
+		o.Objective = &objective
+		own, _ := w.teamFlags(p.Team)
+		carrierID = own.Carrier
+	}
+	o.Opponents = make([]bots.Opponent, 0, len(w.Players)-1)
 	from := core.Vec3{X: p.State.X, Y: p.State.Y, Z: core.Radius}
 	for _, other := range w.Players {
 		if !w.enemies(p, other) || other.Status != "alive" {
@@ -60,20 +70,21 @@ func (w *World) observeBot(p *Player) bots.Observation {
 		if _, normal := core.MapImpact(from, to, w.Geometry.Walls, Geometry.WallHeight); normal != nil {
 			continue
 		}
-		opponents = append(opponents, bots.Opponent{ID: other.ID, Position: core.Vec2{X: to.X, Y: to.Y}})
+		o.Opponents = append(o.Opponents, bots.Opponent{
+			ID: other.ID, Position: core.Vec2{X: to.X, Y: to.Y}, CarriesFlag: other.ID == carrierID,
+		})
 	}
-	return bots.Observation{Objective: w.botObjective(p), Time: float64(w.Tick) * gameconfig.TickSeconds, Self: p.State, HP: p.HP, Opponents: opponents}
+	return o
 }
 func (w *World) prepareBots() {
 	// Spawn all eligible bots before perception, preserving the ordinary spawn rule.
-	for _, p := range w.Players {
-		if p.bot != nil && p.Status != "alive" {
-			w.Spawn(p)
-		}
-	}
+	var planBlue, planRed bool
 	for _, p := range w.Players {
 		b := p.bot
-		if b == nil || p.Status != "alive" {
+		if b == nil {
+			continue
+		}
+		if p.Status != "alive" && !w.Spawn(p) {
 			continue
 		}
 		if b.life != p.Life {
@@ -81,6 +92,23 @@ func (w *World) prepareBots() {
 			b.life = p.Life
 			b.nextDecision = w.Tick
 			b.input = core.Input{}
+			b.duty = 0
+		}
+		if w.Rules.Mode == ModeCTF && w.Tick >= b.nextDecision {
+			planBlue = planBlue || p.Team == TeamBlue
+			planRed = planRed || p.Team == TeamRed
+		}
+	}
+	if planBlue {
+		w.planCTF(TeamBlue)
+	}
+	if planRed {
+		w.planCTF(TeamRed)
+	}
+	for _, p := range w.Players {
+		b := p.bot
+		if b == nil || p.Status != "alive" {
+			continue
 		}
 		if w.Tick >= b.nextDecision {
 			b.input = b.brain.Decide(w.observeBot(p), b.navigation)

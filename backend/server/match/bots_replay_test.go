@@ -2,6 +2,7 @@ package match_test
 
 import (
 	"encoding/json"
+	"math"
 	"reflect"
 	"testing"
 
@@ -91,5 +92,56 @@ func TestCTFBotNavigatesTakesAndCapturesWithOrdinaryInputs(t *testing.T) {
 				t.Fatal("CTF replay diverged")
 			}
 		})
+	}
+}
+
+func TestCTFTeamsCoverHomeAndAttackInSeededReplay(t *testing.T) {
+	run := func() []byte {
+		w := match.MustNew(testcontent.Map("twin-forts"))
+		r := match.DefaultRules()
+		r.Mode = match.ModeCTF
+		if err := w.Configure(r); err != nil {
+			t.Fatal(err)
+		}
+		nav := navigation.New(w.Geometry.Grid)
+		for i := range 8 {
+			if _, err := w.AddBot(bots.NewSimple(bots.Standard(), uint32(9109+i)), nav); err != nil {
+				t.Fatal(err)
+			}
+		}
+		covered := map[match.Team]bool{}
+		taken := false
+		for range 45 * gameconfig.TickHz {
+			w.Step()
+			w.DrainEvents()
+			for _, flag := range w.Flags {
+				if flag.Carrier != 0 {
+					taken = true
+				}
+				if taken || covered[flag.Team] {
+					continue
+				}
+				near, advanced := false, false
+				for _, p := range w.Players {
+					if p.Team == flag.Team && p.Status == "alive" {
+						d := math.Hypot(p.State.X-flag.Position.X, p.State.Y-flag.Position.Y)
+						near = near || d < 5
+						advanced = advanced || d > 12
+					}
+				}
+				covered[flag.Team] = near && advanced
+			}
+		}
+		if !taken || !covered[match.TeamBlue] || !covered[match.TeamRed] {
+			t.Fatal("teams failed to cover home and attack", covered, taken)
+		}
+		out, err := json.Marshal(wire.Capture(w))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	if !reflect.DeepEqual(run(), run()) {
+		t.Fatal("team replay diverged")
 	}
 }
