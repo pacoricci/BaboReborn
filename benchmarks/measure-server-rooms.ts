@@ -1,7 +1,10 @@
 import type * as SessionContract from '../frontend/src/contracts/session';
 import type * as ProtocolContract from '../frontend/src/network/protocol';
 import type * as Discovery from '../frontend/src/network/discovery';
-import type * as SnapshotContract from '../frontend/src/contracts/snapshot';
+import type * as MatchSession from '../frontend/src/apps/match/session';
+import type * as Clock from '../frontend/src/network/clock';
+import type * as Timing from '../frontend/src/network/timing';
+import type * as Upload from '../frontend/src/network/upload';
 import { WebSocketMeter } from './websocket-meter';
 import WebSocket from 'ws';
 // Real loopback transport with independently draining clients and authoritative
@@ -17,7 +20,7 @@ import { dirname, join, resolve } from 'node:path';
 import { parseArgs, promisify } from 'node:util';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import type { Snapshot } from '../frontend/src/contracts/session';
+import type { Snapshot, Receipt } from '../frontend/src/contracts/session';
 import { parseCatalog } from '../frontend/src/content/validation';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -49,18 +52,22 @@ function bounded(value: string, min: number, max: number): number {
 const source = resolve(values.source);
 const clients = bounded(values.clients, 1, 16);
 const frontendSource = join(source, 'frontend/src');
-const { PROTOCOL } = (await import(
-  pathToFileURL(join(frontendSource, 'contracts/session.ts')).href
-)) as typeof SessionContract;
-const { gameProfile } = (await import(
-  pathToFileURL(join(frontendSource, 'network/discovery.ts')).href
-)) as typeof Discovery;
-const { parseDelivery } = (await import(
-  pathToFileURL(join(frontendSource, 'network/protocol.ts')).href
-)) as typeof ProtocolContract;
-const { restoreSnapshot } = (await import(
-  pathToFileURL(join(frontendSource, 'contracts/snapshot.ts')).href
-)) as typeof SnapshotContract;
+// The baseline has its own contract, prediction, decoder and (JSON) encoder.
+async function fromSource<T>(relativePath: string): Promise<T> {
+  return (await import(pathToFileURL(join(frontendSource, relativePath)).href)) as T;
+}
+const { PROTOCOL } = await fromSource<typeof SessionContract>('contracts/session.ts');
+const { gameProfile } = await fromSource<typeof Discovery>('network/discovery.ts');
+const { parseDelivery, createDeliveryParser } = await fromSource<{
+  parseDelivery: typeof ProtocolContract.parseDelivery;
+  createDeliveryParser?: () => typeof ProtocolContract.parseDelivery;
+}>('network/protocol.ts');
+const { OnlineSession } = await fromSource<typeof MatchSession>('apps/match/session.ts');
+const { AuthorityClock } = await fromSource<typeof Clock>('network/clock.ts');
+const { PROBE_INTERVAL_MS, RECEIPT_FLUSH_MS } =
+  await fromSource<typeof Timing>('network/timing.ts');
+const upload =
+  Number(PROTOCOL) === 1 ? undefined : await fromSource<typeof Upload>('network/upload.ts');
 const roomCounts = values.rooms.split(',').map((value) => bounded(value, 1, 8));
 const runs = bounded(values.runs, 1, 5);
 const duration = bounded(values.duration, 3, 50);
@@ -111,24 +118,36 @@ async function freePort(): Promise<number> {
 class Observer {
   readonly socket: WebSocket;
   private readonly transport: Socket;
+  private readonly decode = createDeliveryParser?.() ?? parseDelivery;
   private meter = new WebSocketMeter();
   private meterStart = this.meter.snapshot();
   private generation = 0;
-  private ownID = 0;
-  private seq = 0;
+  private readonly clock = new AuthorityClock();
+  private session: MatchSession.OnlineSession | undefined;
+  private receipt: Receipt | undefined;
+  private readonly receiptTimer: ReturnType<typeof setInterval>;
+  private lastFrame = 0;
+  private nextRespawnTick = 0;
+  private extension = '';
   private inputTimer: ReturnType<typeof setInterval> | undefined;
   private inputStarted = 0;
   private inputsSent = 0;
+  private inputBatches = 0;
+  private frames = 0;
+  private starvedFrames = 0;
+  private corrections: number[] = [];
+  private sourceAges: number[] = [];
+  private inputDelays: number[] = [];
+  private readonly sentAt = new Map<number, number>();
   private wireReadStart = 0;
   private wireWrittenStart = 0;
+  private bufferedStart = 0;
   readonly errors: string[] = [];
   readonly maps = new Set<string>();
   readonly primaries = new Set<string>();
   readonly secondaries = new Set<string>();
   private readonly ping: ReturnType<typeof setInterval>;
   private ending = false;
-  private round = 0;
-  private latest: Snapshot | null = null;
   private receivedAt = 0;
   private lastTick = 0;
   private measurementStarted = 0;
@@ -156,27 +175,21 @@ class Observer {
     this.transport.on('data', (chunk: Buffer) => this.meter.feed(chunk));
     this.socket = new WebSocket(url, {
       origin: values.central,
-      perMessageDeflate:
-        values.compression === 'deflate'
-          ? { serverNoContextTakeover: true, clientNoContextTakeover: true }
-          : false,
+      // Let the server negotiate takeover. Compress even short uploads in both
+      // variants so the ws default 1 KiB threshold cannot inflate JSON traffic.
+      perMessageDeflate: values.compression === 'deflate' ? { threshold: 0 } : false,
       createConnection: () => this.transport,
     });
     this.socket.on('upgrade', (response) => {
-      const extension = String(response.headers['sec-websocket-extensions'] ?? '');
-      assert.equal(extension.includes('permessage-deflate'), values.compression === 'deflate');
-      if (values.compression === 'deflate') {
-        assert.ok(extension.includes('server_no_context_takeover'));
-        assert.ok(extension.includes('client_no_context_takeover'));
-      }
+      this.extension = String(response.headers['sec-websocket-extensions'] ?? '');
+      assert.equal(this.extension.includes('permessage-deflate'), values.compression === 'deflate');
     });
-    this.socket.addEventListener('open', () =>
-      this.write({ type: 'authenticate', guest: (index + 1).toString(16).padStart(32, 'e') }),
-    );
-    this.ping = setInterval(() => {
-      if (this.socket.readyState !== WebSocket.OPEN) return;
-      this.write({ type: 'ping', nonce: performance.now() });
-    }, 250);
+    this.socket.addEventListener('open', () => {
+      this.write({ type: 'authenticate', guest: (index + 1).toString(16).padStart(32, 'e') });
+      this.probe();
+    });
+    this.ping = setInterval(() => this.probe(), PROBE_INTERVAL_MS);
+    this.receiptTimer = setInterval(() => this.flush(), RECEIPT_FLUSH_MS);
     this.socket.addEventListener('close', () => {
       if (!this.ending) this.disconnected = true;
     });
@@ -188,23 +201,50 @@ class Observer {
           throw new Error('Unsupported WebSocket payload');
         const bytes = typeof data === 'string' ? Buffer.byteLength(data) : data.byteLength;
         this.bytesIn += bytes;
-        const parsed = parseDelivery(data);
+        const now = performance.now();
+        const parsed = this.decode(data);
         this.meter.take(parsed.kind, bytes);
         this.generation = parsed.generation;
-        if (parsed.kind === 'installation') this.latest = parsed.body.state;
-        const message =
-          parsed.kind === 'state' ? restoreSnapshot(parsed.body, this.latest) : parsed.body;
-        if (message.type === 'snapshot') this.latest = message;
-        if (message.type === 'welcome' || message.type === 'map' || message.type === 'resync') {
-          this.round = message.round;
-          this.ownID = message.id;
-          this.inputStarted = performance.now();
-          this.inputsSent = 0;
-          this.maps.add(message.arena.id);
+        if (parsed.kind === 'probe') {
+          this.clock.observe(parsed.body.nonce, now, parsed.body.receivedAtMs, parsed.sentAtMs);
+          this.rtts.push(now - parsed.body.nonce);
         }
-        if (message.type === 'pong') this.rtts.push(performance.now() - message.nonce);
-        if (message.type === 'snapshot') {
-          assert.equal(message.match.round, this.round, 'Snapshot preceded its round map');
+        const authority = this.clock.time(now);
+        if (parsed.kind === 'installation') {
+          const previous = this.session;
+          this.session = new OnlineSession(parsed.body, previous?.eventThrough);
+          this.session.prediction.seq = previous?.prediction.seq ?? 0;
+          assert.ok(this.session.receive(parsed.body.state, now, authority.now));
+          this.inputStarted = this.lastFrame = now;
+          this.maps.add(parsed.body.arena.id);
+        }
+        const session = this.session;
+        assert.ok(session, 'Delivery preceded installation');
+        if (parsed.kind === 'events' || parsed.kind === 'cues') {
+          assert.equal(parsed.body.after, session.eventThrough);
+          session.receiveEvents(parsed.body, now, authority.upper);
+        }
+        if (parsed.kind === 'state') {
+          assert.ok(session.receive(parsed.body, now, authority.now, true));
+          const message = session.latest!;
+          assert.equal(
+            message.match.round,
+            session.welcome.round,
+            'Snapshot preceded its round map',
+          );
+          if (Number.isFinite(authority.now))
+            this.sourceAges.push(Math.max(0, authority.now - message.capturedAtMs));
+          if (session.prediction.correction !== null)
+            this.corrections.push(session.prediction.correction);
+          // Time to first checkpoint reflecting each command, including tick
+          // and capture waits. Discard commands invalidated by a life boundary.
+          const own = session.prediction.own!;
+          if (own.status !== 'alive') this.sentAt.clear();
+          for (const [seq, sent] of this.sentAt) {
+            if (seq > own.ack) break;
+            this.inputDelays.push(now - sent);
+            this.sentAt.delete(seq);
+          }
           if (!this.rules) {
             this.rules = message.match.rules;
             assert.equal(this.rules.scoreLimit, 0);
@@ -218,7 +258,6 @@ class Observer {
           for (const p of message.projectiles)
             this.entitySamples[p.kind] = (this.entitySamples[p.kind] ?? 0) + 1;
           this.entitySamples.pickup = (this.entitySamples.pickup ?? 0) + message.items.length;
-          const now = performance.now();
           if (this.receivedAt) this.snapshotIntervals.push(now - this.receivedAt);
           if (this.lastTick) {
             assert.ok(message.tick > this.lastTick, 'Snapshot tick reversed');
@@ -232,15 +271,14 @@ class Observer {
             this.secondaries.add(player.state.equipment.secondary);
           }
         }
-        this.write({
-          type: 'receipt',
-          receipt: {
-            connection: parsed.connection,
-            sequence: parsed.sequence,
-            generation: parsed.generation,
-            eventThrough: parsed.eventThrough,
-          },
-        });
+        assert.equal(parsed.eventThrough, session.eventThrough);
+        this.receipt = {
+          connection: parsed.connection,
+          sequence: parsed.sequence,
+          generation: parsed.generation,
+          eventThrough: parsed.eventThrough,
+        };
+        if (parsed.kind === 'installation') this.flush();
         if (values.active && parsed.kind === 'installation') {
           this.send({
             type: 'select',
@@ -257,58 +295,94 @@ class Observer {
             secondary: ['minibot', 'shield', 'knives'][index % 3],
           });
           this.send({ type: 'join' });
-          this.inputTimer ??= setInterval(() => this.drive(), 1000 / 60);
+          this.inputTimer ??= setInterval(() => this.drive(), Math.ceil(1000 / 60));
         }
       } catch (error) {
         this.errors.push(String(error));
       }
     });
   }
+  private probe() {
+    if (this.socket.readyState !== WebSocket.OPEN) return;
+    const nonce = performance.now();
+    this.clock.sentProbe(nonce);
+    this.write({ type: 'ping', nonce });
+  }
+  // Match Connection's immediate installation ack, pre-input flush and timer.
+  private flush() {
+    if (!this.receipt || this.socket.readyState !== WebSocket.OPEN) return;
+    this.write(upload?.encodeReceipt(this.receipt) ?? { type: 'receipt', receipt: this.receipt });
+    this.receipt = undefined;
+  }
   private send(message: object) {
-    this.write({ ...message, generation: this.generation });
+    this.flush();
+    this.write(
+      message instanceof Uint8Array ? message : { ...message, generation: this.generation },
+    );
   }
   private write(message: object) {
-    const data = JSON.stringify({ ...message, version: PROTOCOL });
+    const data =
+      message instanceof Uint8Array ? message : JSON.stringify({ ...message, version: PROTOCOL });
     this.bytesOut += Buffer.byteLength(data);
     this.socket.send(data);
   }
   private drive() {
-    if (this.socket.readyState !== WebSocket.OPEN) return;
-    const own = this.latest?.players.find((p) => p.id === this.ownID);
-    if (!own) return;
-    const due = Math.min(
-      8,
-      Math.floor(((performance.now() - this.inputStarted) * 120) / 1000) - this.inputsSent,
+    const session = this.session;
+    if (this.socket.readyState !== WebSocket.OPEN || !session) return;
+    const now = performance.now();
+    const elapsed = (now - this.lastFrame) / 1000;
+    const previous = Math.floor(
+      ((this.lastFrame - this.inputStarted) * session.welcome.tickHz) / 1000,
     );
-    if (own.status !== 'alive') {
-      this.inputsSent += Math.max(0, due);
-      if (own.status === 'dead') this.send({ type: 'respawn' });
-      return;
+    this.lastFrame = now;
+    const own = session.prediction.own!;
+    const state = session.latest!;
+    if (
+      own.status === 'dead' &&
+      state.tick >= Math.max(own.diedTick + state.match.rules.respawnTicks, this.nextRespawnTick)
+    ) {
+      this.send({ type: 'respawn' });
+      this.nextRespawnTick = state.tick + session.welcome.tickHz;
     }
-    const inputs = [];
-    for (let n = 0; n < due; n++) {
-      const tick = this.inputsSent++;
-      const angle = tick / 180 + (this.index * Math.PI) / 4;
-      inputs.push({
-        seq: ++this.seq,
-        life: own.life,
-        x: Math.cos(angle),
-        y: Math.sin(angle),
-        aim: { x: 16 + Math.cos(angle + 1) * 4, y: 16 + Math.sin(angle + 1) * 4 },
-        fire: tick % 480 < 360,
-        secondary: tick % 240 === 0,
-        grenade: tick % 360 === 0,
-        molotov: tick % 600 === 0,
-      });
+    const tick = Math.floor(((now - this.inputStarted) * session.welcome.tickHz) / 1000);
+    const angle = tick / 180 + (this.index * Math.PI) / 4;
+    const input = {
+      x: Math.round(Math.cos(angle)) || 0,
+      y: Math.round(Math.sin(angle)) || 0,
+      aim: { x: 16 + Math.cos(angle + 1) * 4, y: 16 + Math.sin(angle + 1) * 4 },
+      fire: tick % 480 < 360,
+      secondary: tick % 240 < 12,
+      grenade: tick % 360 < tick - previous,
+      molotov: tick % 600 < tick - previous,
+      pickup: 0,
+    };
+    session.advance(input, elapsed, now, true, () => {
+      input.grenade = input.molotov = false;
+    });
+    const inputs = session.batch(now);
+    if (inputs) {
+      this.inputsSent += inputs.length;
+      this.inputBatches++;
+      for (const input of inputs) this.sentAt.set(input.seq, now);
+      this.send(upload?.encodeInput(inputs, this.generation) ?? { type: 'input', inputs });
     }
-    if (inputs.length) this.send({ type: 'input', inputs });
+    session.rendered(now);
+    this.frames++;
+    if (session.interpolation.diagnostics(now, session.welcome.tickHz).starved)
+      this.starvedFrames++;
   }
   reset() {
     this.meterStart = this.meter.snapshot();
     this.wireReadStart = this.transport.bytesRead;
     this.wireWrittenStart = this.transport.bytesWritten;
+    this.bufferedStart = this.socket.bufferedAmount;
     this.bytesIn = this.bytesOut = this.snapshots = this.missingSnapshots = 0;
     this.receivedAt = this.lastTick = 0;
+    this.inputsSent = this.inputBatches = this.frames = this.starvedFrames = 0;
+    this.corrections = [];
+    this.sourceAges = [];
+    this.sentAt.clear();
+    this.inputDelays = [];
     this.entitySamples = {};
     this.snapshotIntervals = [];
     this.rtts = [];
@@ -344,7 +418,16 @@ class Observer {
       payloadBytesOut: this.bytesOut,
       wireBytesIn: this.transport.bytesRead - this.wireReadStart,
       wireBytesOut: this.transport.bytesWritten - this.wireWrittenStart,
-      webSocketExtensions: this.socket.extensions,
+      bufferedAmountStart: this.bufferedStart,
+      bufferedAmountEnd: this.socket.bufferedAmount,
+      webSocketExtensions: this.extension,
+      inputCommands: this.inputsSent,
+      inputBatches: this.inputBatches,
+      frames: this.frames,
+      starvedFrames: this.starvedFrames,
+      correction: distribution(this.corrections),
+      sourceAgeMs: distribution(this.sourceAges),
+      inputAckMs: distribution(this.inputDelays),
       unexpectedDisconnect: this.disconnected,
       errors: [...this.errors],
       playerCounts: [...this.playerCounts],
@@ -359,6 +442,7 @@ class Observer {
   close() {
     this.ending = true;
     clearInterval(this.ping);
+    clearInterval(this.receiptTimer);
     clearInterval(this.inputTimer);
     this.socket.close();
   }
@@ -497,8 +581,12 @@ const report = {
     botSeedBase: 9109,
     botDecisionHz: 10,
     input: values.active
-      ? '120 Hz scripted commands per active client, 60 Hz batches; seeded bots complete the room; 4 Hz ping per socket'
-      : 'bots use real authority commands; spectators send 4 Hz ping',
+      ? 'OnlineSession with scripted keyboard and pointer, 17 ms timer, 120 Hz prediction, up to 60 Hz batches; seeded bots complete the room'
+      : 'bots use real authority commands; spectators send receipts and probes',
+    probeIntervalMs: PROBE_INTERVAL_MS,
+    receiptFlushMs: RECEIPT_FLUSH_MS,
+    uploadEncoding: upload ? 'binary inputs and receipts' : 'JSON',
+    clientCompressionThresholdBytes: values.compression === 'deflate' ? 0 : null,
     rotation: [values.map],
     scoreLimit: 0,
     timeLimitSeconds: 0,
@@ -632,7 +720,7 @@ async function measure(roomCount: number, repetition: number) {
     await until(() => {
       assert.ok(
         observers.every((observer) => !observer.errors.length && !observer.disconnected),
-        'Observer failed to join',
+        'Observer failed to join: ' + observers.flatMap((o) => o.errors).join(', '),
       );
       return observers.every((observer) => observer.ready);
     }, 'Rooms did not reach 16 participants');
@@ -734,7 +822,8 @@ async function measure(roomCount: number, repetition: number) {
     if (stopped) child.kill('SIGCONT');
     observers.forEach((observer) => observer.close());
     if (!exited) child.kill('SIGTERM');
-    await Promise.race([finished, wait(4000)]);
+    const shutdown = new Promise<void>((done) => setTimeout(done, 4000).unref());
+    await Promise.race([finished, shutdown]);
     if (!exited) {
       child.kill('SIGKILL');
       await finished;

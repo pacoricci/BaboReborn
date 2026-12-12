@@ -10,6 +10,67 @@ import (
 	"baboreborn/backend/server/wire"
 )
 
+func TestPlayerDeltaFollowsEachRecipientsLastBinaryState(t *testing.T) {
+	f := setup(t, nil)
+	s := groupState(0)
+	other := s.Players[0]
+	other.ID = 2
+	s.Players = append(s.Players, other)
+	installGroups(t, f, 1, s)
+	installGroups(t, f, 2, s)
+	publish := func(tick int) {
+		f.now = f.now.Add(34 * time.Millisecond)
+		s.Tick = tick
+		s.Players[0].State.X += 0.125
+		publishState(t, f, s)
+	}
+	check := func(id, base int) {
+		t.Helper()
+		p := f.take(id, State)
+		fields := body[map[string]json.RawMessage](t, p)
+		var got int
+		if raw := fields["playerBaseTick"]; raw != nil {
+			if err := json.Unmarshal(raw, &got); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got != base || (base == 0 && fields["playerBaseTick"] != nil) {
+			t.Fatalf("tick %d, peer %d: base %s, want %d", s.Tick, id, fields["playerBaseTick"], base)
+		}
+		if base == 0 {
+			_, players := transmittedFields(t, p)
+			if len(players) != len(s.Players) {
+				t.Fatal("missing full roster after skipped state or installation")
+			}
+			assertRemoteFields(t, fields["players"])
+		}
+		f.finish(id, p, true)
+	}
+
+	publish(4)
+	check(1, 0)
+	check(2, 0)
+	publish(8)
+	check(1, 4)
+	publish(12) // Peer 2 never received tick 8.
+	check(1, 8)
+	check(2, 0)
+	publish(16)
+	check(1, 12)
+	check(2, 12)
+	if err := f.room.Install(1, baseline(t, s)); err != nil {
+		t.Fatal(err)
+	}
+	f.finish(1, f.take(1, Installation), true)
+	publish(20)
+	check(1, 0)
+	check(2, 16)
+	s.Players[1].Nickname = "Renamed"
+	publish(24)
+	check(1, 0)
+	check(2, 0)
+}
+
 func TestRecipientCheckpointIsCompleteAndRosterIsShared(t *testing.T) {
 	f := setup(t, nil)
 	s := groupState(0)

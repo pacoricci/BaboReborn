@@ -1,0 +1,69 @@
+[
+  {
+    "message": {
+      "type": "input",
+      "version": 2,
+      "generation": 456,
+      "inputs": [
+        {
+          "seq": 32768,
+          "life": 19,
+          "x": 1,
+          "y": -1,
+          "aim": {
+            "x": 12.123456789123455,
+            "y": 12.765432198765431
+          },
+          "fire": true,
+          "grenade": true,
+          "pickup": 123456,
+          "view": {
+            "round": 3,
+            "from": 9004,
+            "to": 9008,
+            "latest": 9020,
+            "alpha": 0.23232323232323232
+          }
+        },
+        {
+          "seq": 32769,
+          "life": 19,
+          "x": -0.887234067845202,
+          "y": 0.21745688995411,
+          "aim": {
+            "x": -7.9,
+            "y": 0.0098765432198765
+          },
+          "fire": false,
+          "secondary": true,
+          "molotov": true
+        },
+        {
+          "seq": 32770,
+          "life": 19,
+          "x": 0,
+          "y": 0,
+          "aim": {
+            "x": -4,
+            "y": 256
+          },
+          "fire": false
+        }
+      ]
+    },
+    "wire": "AgHIAwOAgAITwMQHFQIAQoJvujU/KEB8Aaq65ocpQAOsRrBGvEYS83aGxLzNP4GAAhMACgOaWSmzOGTsvwNmRlKboNXLP5qZmZmZmR/ANOQDMSc6hD+CgAITAAABAQAAAAAAABDAAAAAAAAAcEA="
+  },
+  {
+    "message": {
+      "type": "receipt",
+      "version": 2,
+      "receipt": {
+        "generation": 456,
+        "sequence": 9007199254740991,
+        "eventThrough": 4294967388,
+        "connection": "protocol-β"
+      }
+    },
+    "wire": "AgLIA/////////8P3ICAgBALcHJvdG9jb2wtzrI="
+  }
+]

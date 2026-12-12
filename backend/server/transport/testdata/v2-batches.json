@@ -1,0 +1,259 @@
+[
+  {
+    "data": "AAIABWJhdGNogAEBB3sMAQZ4AgoBBmRhbWFnZf////////8P/wEHGC1EVPshCUAAAAAAAAAAgAAAAAAAANA/AgAAAANzbWcBAAAAAAAAAAB4AwoBBWRlYXRo/////////w//AQcYLURU+yEJQAAAAAAAAACAAAAAAAAA0D8AAAAAB2dyZW5hZGUAAAAAAAAAAAB4BAoBA2hpdP////////8P/wEHGC1EVPshCUAAAAAAAAAAgAAAAAAAANA/AICAgIBAAAAAAAAAAAAAAAAAeAUKAQVwaGFzZf////////8P/wEHGC1EVPshCUAAAAAAAAAAgAAAAAAAANA/AAAADGludGVybWlzc2lvbgAAAAAAAAAAAAB4BgoBBnNpZ25hbP////////8P/wEHGC1EVPshCUAAAAAAAAAAgAAAAAAAANA/AAAGcmVsb2FkAAAAAAAAAAAAAAB4BwoBCGFjdGl2aXR5/////////w//AQcYLURU+yEJQAAAAAAAAACAAAAAAAAA0D8AAAAAAAAAAAAAAAAAhgF7Im9jY3VycmVkQXRNcyI6MCwiaWQiOjcsInRpY2siOjEwLCJyb3VuZCI6MSwia2luZCI6ImNvbm5lY3RlZCIsImFjdG9yIjp7ImlkIjo5MDA3MTk5MjU0NzQwOTkxLCJuaWNrbmFtZSI6IuKWoyBCb3QgMDEiLCJ0ZWFtIjoibm9uZSJ9fQ==",
+    "body": {
+      "type": "events",
+      "version": 2,
+      "tick": 12,
+      "after": 1,
+      "through": 7,
+      "events": [
+        {
+          "occurredAtMs": 120,
+          "id": 2,
+          "tick": 10,
+          "round": 1,
+          "kind": "damage",
+          "ownerId": 9007199254740991,
+          "life": 255,
+          "sourceId": 2,
+          "amount": 5e-324,
+          "position": {
+            "x": 3.141592653589793,
+            "y": -0,
+            "z": 0.25
+          },
+          "weapon": "smg"
+        },
+        {
+          "occurredAtMs": 120,
+          "id": 3,
+          "tick": 10,
+          "round": 1,
+          "kind": "death",
+          "ownerId": 9007199254740991,
+          "life": 255,
+          "position": {
+            "x": 3.141592653589793,
+            "y": -0,
+            "z": 0.25
+          },
+          "weapon": "grenade"
+        },
+        {
+          "occurredAtMs": 120,
+          "id": 4,
+          "tick": 10,
+          "round": 1,
+          "kind": "hit",
+          "ownerId": 9007199254740991,
+          "life": 255,
+          "position": {
+            "x": 3.141592653589793,
+            "y": -0,
+            "z": 0.25
+          },
+          "action": 17179869184
+        },
+        {
+          "occurredAtMs": 120,
+          "id": 5,
+          "tick": 10,
+          "round": 1,
+          "kind": "phase",
+          "ownerId": 9007199254740991,
+          "life": 255,
+          "position": {
+            "x": 3.141592653589793,
+            "y": -0,
+            "z": 0.25
+          },
+          "phase": "intermission"
+        },
+        {
+          "occurredAtMs": 120,
+          "id": 6,
+          "tick": 10,
+          "round": 1,
+          "kind": "signal",
+          "ownerId": 9007199254740991,
+          "life": 255,
+          "position": {
+            "x": 3.141592653589793,
+            "y": -0,
+            "z": 0.25
+          },
+          "signal": "reload"
+        },
+        {
+          "occurredAtMs": 120,
+          "id": 7,
+          "tick": 10,
+          "round": 1,
+          "kind": "activity",
+          "ownerId": 9007199254740991,
+          "life": 255,
+          "position": {
+            "x": 3.141592653589793,
+            "y": -0,
+            "z": 0.25
+          },
+          "activity": {
+            "occurredAtMs": 0,
+            "id": 7,
+            "tick": 10,
+            "round": 1,
+            "kind": "connected",
+            "actor": {
+              "id": 9007199254740991,
+              "nickname": "▣ Bot 01",
+              "team": "none"
+            }
+          }
+        }
+      ],
+      "cues": []
+    }
+  },
+  {
+    "data": "AAIBBWJhdGNogAEBB3sMBwR4AQoBBHNob3T/////////D/8BBxgtRFT7IQlAAAAAAAAAAIAAAAAAAADQPwIBBnNuaXBlcgADAAAAAAAACEAAAAAAAAAAAAIBBnNuaXBlcgADAAAAAAAACEAAAAAAAAAAAAACAAcAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHGC1EVPshCUAAAAAAAAAAgAAAAAAAANA/AHgCCgEEc2hvdP////////8P/wEHGC1EVPshCUAAAAAAAAAAgAAAAAAAANA/AgAHbWluaWJvdAAAAHgDCgEJZXhwbG9zaW9u/////////w//AQcYLURU+yEJQAAAAAAAAACAAAAAAAAA0D8BAAAAAAAA6D94BAoBDXBsYXllci1pbXBhY3T/////////D/8BBxgtRFT7IQlAAAAAAAAAAIAAAAAAAADQPwA=",
+    "body": {
+      "type": "events",
+      "version": 2,
+      "tick": 12,
+      "after": 7,
+      "through": 7,
+      "events": [],
+      "cues": [
+        {
+          "occurredAtMs": 120,
+          "id": 1,
+          "tick": 10,
+          "round": 1,
+          "kind": "shot",
+          "ownerId": 9007199254740991,
+          "life": 255,
+          "position": {
+            "x": 3.141592653589793,
+            "y": -0,
+            "z": 0.25
+          },
+          "shot": {
+            "surface": true,
+            "kind": "sniper",
+            "pellets": [
+              {
+                "surface": true,
+                "kind": "sniper",
+                "from": {
+                  "x": 3.141592653589793,
+                  "y": -0,
+                  "z": 0.25
+                },
+                "to": {
+                  "x": 3,
+                  "y": 0,
+                  "z": 0.25
+                },
+                "killed": false
+              },
+              {
+                "from": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0
+                },
+                "to": {
+                  "x": 3.141592653589793,
+                  "y": -0,
+                  "z": 0.25
+                },
+                "killed": true
+              }
+            ],
+            "from": {
+              "x": 3.141592653589793,
+              "y": -0,
+              "z": 0.25
+            },
+            "to": {
+              "x": 3,
+              "y": 0,
+              "z": 0.25
+            },
+            "killed": false
+          }
+        },
+        {
+          "occurredAtMs": 120,
+          "id": 2,
+          "tick": 10,
+          "round": 1,
+          "kind": "shot",
+          "ownerId": 9007199254740991,
+          "life": 255,
+          "position": {
+            "x": 3.141592653589793,
+            "y": -0,
+            "z": 0.25
+          },
+          "shot": {
+            "kind": "minibot",
+            "from": {
+              "x": 3.141592653589793,
+              "y": -0,
+              "z": 0.25
+            },
+            "to": {
+              "x": 3.141592653589793,
+              "y": -0,
+              "z": 0.25
+            },
+            "killed": false
+          }
+        },
+        {
+          "occurredAtMs": 120,
+          "id": 3,
+          "tick": 10,
+          "round": 1,
+          "kind": "explosion",
+          "ownerId": 9007199254740991,
+          "life": 255,
+          "position": {
+            "x": 3.141592653589793,
+            "y": -0,
+            "z": 0.25
+          },
+          "radius": 0.75
+        },
+        {
+          "occurredAtMs": 120,
+          "id": 4,
+          "tick": 10,
+          "round": 1,
+          "kind": "player-impact",
+          "ownerId": 9007199254740991,
+          "life": 255,
+          "position": {
+            "x": 3.141592653589793,
+            "y": -0,
+            "z": 0.25
+          }
+        }
+      ]
+    }
+  },
+  {
+    "data": "AAIABWJhdGNogAEBCHsMBwA=",
+    "body": {
+      "type": "events",
+      "version": 2,
+      "tick": 12,
+      "after": 7,
+      "through": 8,
+      "events": [],
+      "cues": []
+    }
+  }
+]

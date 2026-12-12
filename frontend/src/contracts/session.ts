@@ -5,7 +5,7 @@ import type { Equipment, Primary, Secondary } from '../core/equipment';
 import type { Input, Player, Shot, ShotGeometry } from '../core/simulation';
 import type { ArenaMap } from '../maps/types';
 import type { Appearance } from '../player/appearance';
-export const PROTOCOL = 1;
+export const PROTOCOL = 2;
 
 // Session closures and notices mirror backend/server/transport; both languages
 // are checked against backend/server/transport/testdata/session-contract.json.

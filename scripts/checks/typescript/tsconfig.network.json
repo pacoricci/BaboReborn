@@ -4,5 +4,8 @@
     "lib": ["ES2022"],
     "types": []
   },
-  "include": ["../../../frontend/src/network/protocol.ts"]
+  "include": [
+    "../../../frontend/src/network/protocol.ts",
+    "../../../frontend/src/network/upload.ts"
+  ]
 }

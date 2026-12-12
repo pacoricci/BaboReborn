@@ -6,8 +6,12 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, expect } from '@playwright/test';
 import { tsImport } from 'tsx/esm/api';
+import { parseUpload } from '../../tests/browser/fixtures/upload.mjs';
 
-const { parseDelivery } = await tsImport('../../frontend/src/network/protocol.ts', import.meta.url);
+const { createDeliveryParser } = await tsImport(
+  '../../frontend/src/network/protocol.ts',
+  import.meta.url,
+);
 
 const databaseMode = process.argv[2] ?? 'local';
 assert(['local', 'external'].includes(databaseMode), 'Database mode must be local or external');
@@ -156,7 +160,7 @@ async function enterRoom(fullMatch = false) {
     if (url.pathname !== '/ws' || url.searchParams.get('info') === '1') return;
     assert.equal(url.origin, community.replace('https:', 'wss:'));
     socket.on('framesent', ({ payload }) => {
-      const message = JSON.parse(String(payload));
+      const message = parseUpload(payload);
       wire.sent.push(message.type);
       if (message.type === 'receipt') {
         assert.equal(message.receipt.connection, wire.connection);
@@ -164,6 +168,7 @@ async function enterRoom(fullMatch = false) {
         wire.confirmedGeneration = message.receipt.generation;
       }
     });
+    const parseDelivery = createDeliveryParser();
     socket.on('framereceived', ({ payload }) => {
       const frame = parseDelivery(payload);
       assert.equal(frame.type, 'delivery');

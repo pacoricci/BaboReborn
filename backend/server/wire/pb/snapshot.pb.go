@@ -342,22 +342,24 @@ func (b0 Delivery_builder) Build() *Delivery {
 }
 
 type Snapshot struct {
-	state                   protoimpl.MessageState `protogen:"opaque.v1"`
-	xxx_hidden_CapturedAtMs uint64                 `protobuf:"varint,1,opt,name=captured_at_ms,json=capturedAtMs"`
-	xxx_hidden_EventCut     uint64                 `protobuf:"varint,2,opt,name=event_cut,json=eventCut"`
-	xxx_hidden_Match        *Match                 `protobuf:"bytes,3,opt,name=match"`
-	xxx_hidden_Players      *[]*Player             `protobuf:"bytes,4,rep,name=players"`
-	xxx_hidden_Local        *Local                 `protobuf:"bytes,5,opt,name=local"`
-	xxx_hidden_Type         *string                `protobuf:"bytes,6,opt,name=type"`
-	xxx_hidden_Version      uint32                 `protobuf:"varint,7,opt,name=version"`
-	xxx_hidden_Tick         uint64                 `protobuf:"varint,8,opt,name=tick"`
-	xxx_hidden_Flags        *Flags                 `protobuf:"bytes,9,opt,name=flags"`
-	xxx_hidden_Items        *Items                 `protobuf:"bytes,10,opt,name=items"`
-	xxx_hidden_Projectiles  *Projectiles           `protobuf:"bytes,11,opt,name=projectiles"`
-	XXX_raceDetectHookData  protoimpl.RaceDetectHookData
-	XXX_presence            [1]uint32
-	unknownFields           protoimpl.UnknownFields
-	sizeCache               protoimpl.SizeCache
+	state                     protoimpl.MessageState `protogen:"opaque.v1"`
+	xxx_hidden_CapturedAtMs   uint64                 `protobuf:"varint,1,opt,name=captured_at_ms,json=capturedAtMs"`
+	xxx_hidden_EventCut       uint64                 `protobuf:"varint,2,opt,name=event_cut,json=eventCut"`
+	xxx_hidden_Match          *Match                 `protobuf:"bytes,3,opt,name=match"`
+	xxx_hidden_Players        *[]*Player             `protobuf:"bytes,4,rep,name=players"`
+	xxx_hidden_Local          *Local                 `protobuf:"bytes,5,opt,name=local"`
+	xxx_hidden_Type           *string                `protobuf:"bytes,6,opt,name=type"`
+	xxx_hidden_Version        uint32                 `protobuf:"varint,7,opt,name=version"`
+	xxx_hidden_Tick           uint64                 `protobuf:"varint,8,opt,name=tick"`
+	xxx_hidden_Flags          *Flags                 `protobuf:"bytes,9,opt,name=flags"`
+	xxx_hidden_Items          *Items                 `protobuf:"bytes,10,opt,name=items"`
+	xxx_hidden_Projectiles    *Projectiles           `protobuf:"bytes,11,opt,name=projectiles"`
+	xxx_hidden_PlayerBaseTick uint64                 `protobuf:"varint,12,opt,name=player_base_tick,json=playerBaseTick"`
+	xxx_hidden_PoseDelta      []int32                `protobuf:"zigzag32,13,rep,packed,name=pose_delta,json=poseDelta"`
+	XXX_raceDetectHookData    protoimpl.RaceDetectHookData
+	XXX_presence              [1]uint32
+	unknownFields             protoimpl.UnknownFields
+	sizeCache                 protoimpl.SizeCache
 }
 
 func (x *Snapshot) Reset() {
@@ -467,14 +469,28 @@ func (x *Snapshot) GetProjectiles() *Projectiles {
 	return nil
 }
 
+func (x *Snapshot) GetPlayerBaseTick() uint64 {
+	if x != nil {
+		return x.xxx_hidden_PlayerBaseTick
+	}
+	return 0
+}
+
+func (x *Snapshot) GetPoseDelta() []int32 {
+	if x != nil {
+		return x.xxx_hidden_PoseDelta
+	}
+	return nil
+}
+
 func (x *Snapshot) SetCapturedAtMs(v uint64) {
 	x.xxx_hidden_CapturedAtMs = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 0, 11)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 0, 13)
 }
 
 func (x *Snapshot) SetEventCut(v uint64) {
 	x.xxx_hidden_EventCut = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 1, 11)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 1, 13)
 }
 
 func (x *Snapshot) SetMatch(v *Match) {
@@ -491,17 +507,17 @@ func (x *Snapshot) SetLocal(v *Local) {
 
 func (x *Snapshot) SetType(v string) {
 	x.xxx_hidden_Type = &v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 5, 11)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 5, 13)
 }
 
 func (x *Snapshot) SetVersion(v uint32) {
 	x.xxx_hidden_Version = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 6, 11)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 6, 13)
 }
 
 func (x *Snapshot) SetTick(v uint64) {
 	x.xxx_hidden_Tick = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 7, 11)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 7, 13)
 }
 
 func (x *Snapshot) SetFlags(v *Flags) {
@@ -514,6 +530,15 @@ func (x *Snapshot) SetItems(v *Items) {
 
 func (x *Snapshot) SetProjectiles(v *Projectiles) {
 	x.xxx_hidden_Projectiles = v
+}
+
+func (x *Snapshot) SetPlayerBaseTick(v uint64) {
+	x.xxx_hidden_PlayerBaseTick = v
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 11, 13)
+}
+
+func (x *Snapshot) SetPoseDelta(v []int32) {
+	x.xxx_hidden_PoseDelta = v
 }
 
 func (x *Snapshot) HasCapturedAtMs() bool {
@@ -586,6 +611,13 @@ func (x *Snapshot) HasProjectiles() bool {
 	return x.xxx_hidden_Projectiles != nil
 }
 
+func (x *Snapshot) HasPlayerBaseTick() bool {
+	if x == nil {
+		return false
+	}
+	return protoimpl.X.Present(&(x.XXX_presence[0]), 11)
+}
+
 func (x *Snapshot) ClearCapturedAtMs() {
 	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 0)
 	x.xxx_hidden_CapturedAtMs = 0
@@ -631,6 +663,11 @@ func (x *Snapshot) ClearProjectiles() {
 	x.xxx_hidden_Projectiles = nil
 }
 
+func (x *Snapshot) ClearPlayerBaseTick() {
+	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 11)
+	x.xxx_hidden_PlayerBaseTick = 0
+}
+
 type Snapshot_builder struct {
 	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
 
@@ -645,6 +682,12 @@ type Snapshot_builder struct {
 	Flags        *Flags
 	Items        *Items
 	Projectiles  *Projectiles
+	// When present, players contains sparse overrides keyed by id and local
+	// contains only changed fields plus id and ack. Requires the preceding
+	// ordered state in this generation, with identical membership and order.
+	PlayerBaseTick *uint64
+	// One (dx, dy, wrapped angle difference) triple in previous roster order.
+	PoseDelta []int32
 }
 
 func (b0 Snapshot_builder) Build() *Snapshot {
@@ -652,31 +695,36 @@ func (b0 Snapshot_builder) Build() *Snapshot {
 	b, x := &b0, m0
 	_, _ = b, x
 	if b.CapturedAtMs != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 0, 11)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 0, 13)
 		x.xxx_hidden_CapturedAtMs = *b.CapturedAtMs
 	}
 	if b.EventCut != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 1, 11)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 1, 13)
 		x.xxx_hidden_EventCut = *b.EventCut
 	}
 	x.xxx_hidden_Match = b.Match
 	x.xxx_hidden_Players = &b.Players
 	x.xxx_hidden_Local = b.Local
 	if b.Type != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 5, 11)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 5, 13)
 		x.xxx_hidden_Type = b.Type
 	}
 	if b.Version != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 6, 11)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 6, 13)
 		x.xxx_hidden_Version = *b.Version
 	}
 	if b.Tick != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 7, 11)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 7, 13)
 		x.xxx_hidden_Tick = *b.Tick
 	}
 	x.xxx_hidden_Flags = b.Flags
 	x.xxx_hidden_Items = b.Items
 	x.xxx_hidden_Projectiles = b.Projectiles
+	if b.PlayerBaseTick != nil {
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 11, 13)
+		x.xxx_hidden_PlayerBaseTick = *b.PlayerBaseTick
+	}
+	x.xxx_hidden_PoseDelta = b.PoseDelta
 	return m0
 }
 
@@ -5012,7 +5060,7 @@ const file_snapshot_proto_rawDesc = "" +
 	"\n" +
 	"sent_at_ms\x18\a \x01(\x04R\bsentAtMs\x12\x12\n" +
 	"\x04kind\x18\b \x01(\tR\x04kind\x124\n" +
-	"\x04body\x18\t \x01(\v2 .baboreborn.replication.SnapshotR\x04body\"\xe4\x03\n" +
+	"\x04body\x18\t \x01(\v2 .baboreborn.replication.SnapshotR\x04body\"\xb1\x04\n" +
 	"\bSnapshot\x12$\n" +
 	"\x0ecaptured_at_ms\x18\x01 \x01(\x04R\fcapturedAtMs\x12\x1b\n" +
 	"\tevent_cut\x18\x02 \x01(\x04R\beventCut\x123\n" +
@@ -5025,7 +5073,10 @@ const file_snapshot_proto_rawDesc = "" +
 	"\x05flags\x18\t \x01(\v2\x1d.baboreborn.replication.FlagsR\x05flags\x123\n" +
 	"\x05items\x18\n" +
 	" \x01(\v2\x1d.baboreborn.replication.ItemsR\x05items\x12E\n" +
-	"\vprojectiles\x18\v \x01(\v2#.baboreborn.replication.ProjectilesR\vprojectiles\"@\n" +
+	"\vprojectiles\x18\v \x01(\v2#.baboreborn.replication.ProjectilesR\vprojectiles\x12(\n" +
+	"\x10player_base_tick\x18\f \x01(\x04R\x0eplayerBaseTick\x12!\n" +
+	"\n" +
+	"pose_delta\x18\r \x03(\x11B\x02\x10\x01R\tposeDelta\"@\n" +
 	"\n" +
 	"Appearance\x12\x1a\n" +
 	"\btemplate\x18\x01 \x01(\tR\btemplate\x12\x16\n" +

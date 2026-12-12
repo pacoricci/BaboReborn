@@ -5,6 +5,7 @@ import (
 	"slices"
 	"time"
 
+	"baboreborn/backend/server/match"
 	"baboreborn/backend/server/wire"
 )
 
@@ -88,6 +89,27 @@ func captureCheckpoint(s wire.Snapshot, previous *checkpoint) (*checkpoint, erro
 	if err != nil {
 		return nil, err
 	}
+	// Only adjacent captures with identical membership and order may share
+	// player deltas. Retain the scalar values, never producer-owned palettes.
+	c.players = slices.Clone(s.Players)
+	for i := range c.players {
+		c.players[i].Appearance.Colors = nil
+	}
+	if len(c.players) != 0 && c.tick-previous.tick == match.SnapshotEvery && c.round == previous.round && sameMetadata(metadata, previous.groups.metadata) {
+		c.playerDelta, err = wire.EncodePlayerDelta(previous.tick, previous.players, c.players)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if c.playerDelta != nil {
+		c.localDeltas = make(map[int][]byte, len(c.players))
+		for i, player := range c.players {
+			c.localDeltas[player.ID], err = wire.EncodeLocalDelta(player.Checkpoint(), previous.players[i].Checkpoint())
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
 	c.groups.items, err = encodeEntities(s.Items, func(v wire.Item) int { return v.ID }, func(v wire.Item) wire.Item { return v }, previous.groups.items, wire.EncodeItem)
 	if err != nil {
 		return nil, err
@@ -121,6 +143,11 @@ func (c *checkpoint) selectState(p *peer, now time.Time) (candidate, error) {
 	rulesChanged := !bytes.Equal(c.groups.rules, p.groups.rules)
 	if !metadataChanged {
 		payload.Players = c.dynamicPlayers
+		// A coalesced publication or installation must not advance the base.
+		if c.playerDelta != nil && p.hasPlayerBase && c.tick-p.stateTick == match.SnapshotEvery &&
+			len(c.playerDelta)+len(c.localDeltas[p.id]) < len(payload.Players)+len(payload.Local) {
+			payload.Players, payload.Local = c.playerDelta, c.localDeltas[p.id]
+		}
 	}
 	if !rulesChanged {
 		payload.Match.Rules = nil

@@ -26,6 +26,12 @@ message Snapshot {
   optional Flags flags = 9;
   optional Items items = 10;
   optional Projectiles projectiles = 11;
+  // When present, players contains sparse overrides keyed by id and local
+  // contains only changed fields plus id and ack. Requires the preceding
+  // ordered state in this generation, with identical membership and order.
+  optional uint64 player_base_tick = 12;
+  // One (dx, dy, wrapped angle difference) triple in previous roster order.
+  repeated sint32 pose_delta = 13 [packed = true];
 }
 message Appearance {
   optional string template = 1;

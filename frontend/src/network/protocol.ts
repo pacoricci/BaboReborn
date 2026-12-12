@@ -1,5 +1,6 @@
 import { validNicknameColors } from '../player/nickname';
 import { decodeSnapshotDelivery } from './protobuf';
+import { decodeBatchDelivery, MAX_EVENTS, MAX_CUES } from './batch';
 import { payloadBytes } from './payload';
 import { isTeam } from '../contracts/activity';
 import { isArenaMap } from '../maps/validation';
@@ -449,15 +450,33 @@ function parseValue(value: unknown, retained = false): ServerMessage | StateUpda
   throw new Error('Malformed server message.');
 }
 
+// Every socket owns one ordered stream. Installations use full precision,
+// so only a validated binary snapshot can seed the following player delta.
+export function createDeliveryParser(): (data: unknown) => Delivery {
+  let previous: StateUpdate | undefined;
+  let sequence = 0;
+  return (data) => {
+    const frame = parseDelivery(data, previous);
+    // The session ignores duplicate deliveries. Never rewind the decoder.
+    if (frame.sequence <= sequence) return frame;
+    sequence = frame.sequence;
+    if (frame.kind === 'installation') previous = undefined;
+    if (frame.kind === 'state') previous = frame.body;
+    return frame;
+  };
+}
+
 // Active sockets accept only bounded, versioned delivery envelopes. Body parsing
 // is also exported for independent checkpoint and event contract fixtures.
-export function parseDelivery(data: unknown): Delivery {
+export function parseDelivery(data: unknown, previous?: StateUpdate): Delivery {
   const binary = data instanceof ArrayBuffer || data instanceof Uint8Array;
   if (!(typeof data === 'string' || binary) || payloadBytes(data) > 2 * 1024 * 1024)
     throw new Error('Oversized or unsupported delivery.');
-  const v: unknown = binary
-    ? decodeSnapshotDelivery(data instanceof Uint8Array ? data : new Uint8Array(data))
-    : JSON.parse(data);
+  let v: unknown;
+  if (binary) {
+    const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
+    v = bytes[0] === 0 ? decodeBatchDelivery(bytes) : decodeSnapshotDelivery(bytes, previous);
+  } else v = JSON.parse(data);
   if (!binary && record(v) && v.kind === 'state') throw new Error('Snapshot requires Protobuf.');
   if (
     !record(v) ||
@@ -497,8 +516,8 @@ export function parseDelivery(data: unknown): Delivery {
     case 'cues':
       valid =
         b.type === 'events' &&
-        b.events.length <= 256 &&
-        b.cues.length <= 160 &&
+        b.events.length <= MAX_EVENTS &&
+        b.cues.length <= MAX_CUES &&
         b.events.every((e) => e.occurredAtMs <= (v.sentAtMs as number)) &&
         b.cues.every((c) => c.occurredAtMs <= (v.sentAtMs as number)) &&
         b.through === v.eventThrough &&

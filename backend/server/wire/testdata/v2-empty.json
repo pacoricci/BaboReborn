@@ -22,14 +22,14 @@
     "items": [],
     "projectiles": [],
     "type": "snapshot",
-    "version": 1,
+    "version": 2,
     "tick": 0,
     "players": [],
     "local": null
   },
   "events": {
     "type": "events",
-    "version": 1,
+    "version": 2,
     "tick": 0,
     "after": 0,
     "through": 0,

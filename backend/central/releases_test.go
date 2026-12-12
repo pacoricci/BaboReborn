@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -48,7 +49,7 @@ func TestReleaseAdviceSeparatesVersionContractsAndFreshness(t *testing.T) {
 			t.Fatalf("%+v: %+v", tc, got)
 		}
 		if tc.mismatch {
-			if len(got.Differences) != 2 || got.Differences[0].Contract != "protocol" || got.Differences[0].Expected != "1" || got.Differences[0].Received != "2" || got.Differences[1].Contract != "profile" {
+			if len(got.Differences) != 2 || got.Differences[0].Contract != "protocol" || got.Differences[0].Expected != strconv.Itoa(expected.Protocol) || got.Differences[0].Received != strconv.Itoa(probe.Compatibility.Protocol) || got.Differences[1].Contract != "profile" {
 				t.Fatal(got.Differences)
 			}
 		} else if len(got.Differences) != 0 {

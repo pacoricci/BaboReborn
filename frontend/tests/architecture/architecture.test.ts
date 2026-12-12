@@ -181,7 +181,7 @@ function checkClientBoundary(config: string, allowed: (file: string) => boolean)
   for (const file of compiledSources(config).filter((file) => file.startsWith('frontend/')))
     assert.ok(allowed(file), `${config} dependency escapes the boundary: ${file}`);
 }
-void test('session contracts and wire decoder do not depend on prediction or browser adapters', () => {
+void test('session contracts and wire codecs do not depend on prediction or browser adapters', () => {
   checkClientBoundary(
     'scripts/checks/typescript/tsconfig.contracts.json',
     (file) => sharedData.has(file) || file.startsWith('frontend/src/core/'),
@@ -193,6 +193,8 @@ void test('session contracts and wire decoder do not depend on prediction or bro
       file.startsWith('frontend/src/core/') ||
       [
         'frontend/src/network/protocol.ts',
+        'frontend/src/network/upload.ts',
+        'frontend/src/network/batch.ts',
         'frontend/src/network/protobuf.ts',
         'frontend/src/network/precision.ts',
         'frontend/src/network/generated/snapshot_pb.ts',

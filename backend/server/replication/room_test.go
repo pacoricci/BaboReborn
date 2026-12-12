@@ -471,6 +471,9 @@ func TestBoundedBatchesDoNotStarveRecentStateOrRequiredEvents(t *testing.T) {
 }
 
 func encodeTestEnvelope(e Envelope) ([]byte, error) {
+	if e.Kind == Events || e.Kind == Cues {
+		return wire.EncodeBatchDelivery(e.Connection, e.Sequence, e.Generation, e.EventThrough, e.SentAtMS, e.Kind == Cues, e.Body), nil
+	}
 	if e.Kind == State {
 		return wire.EncodeStateDelivery(e.Connection, e.Sequence, e.Generation, e.EventThrough, e.SentAtMS, e.Body)
 	}

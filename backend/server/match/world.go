@@ -15,7 +15,6 @@ import (
 var ErrInputBacklog = errors.New("input backlog exceeds 500 ms")
 
 const MaxPlayers = 16
-const maxQueue = 60
 
 var Geometry = core.ShotGeometry{MuzzleOffset: gameconfig.SmgMuzzleForward, MuzzleSide: gameconfig.SmgMuzzleRight, MuzzleHeight: gameconfig.SmgMuzzleHeight, MaxDistance: 128, WallHeight: .7}
 
@@ -200,8 +199,8 @@ func (w *World) Spawn(p *Player) bool {
 }
 func finite(n float64) bool { return !math.IsNaN(n) && !math.IsInf(n, 0) }
 func (w *World) Submit(p *Player, commands []Command) error {
-	if len(commands) == 0 || len(commands) > 16 {
-		return errors.New("input batch must contain 1..16 commands")
+	if len(commands) == 0 || len(commands) > MaxInputBatch {
+		return fmt.Errorf("input batch must contain 1..%d commands", MaxInputBatch)
 	}
 	last := p.accepted
 	fresh := 0

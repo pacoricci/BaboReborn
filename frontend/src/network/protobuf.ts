@@ -1,7 +1,9 @@
+import { SNAPSHOT_INTERVAL_TICKS, TICK_SECONDS } from '../core/timing';
+import type { LocalCheckpoint, RemoteState, StateUpdate } from '../contracts/session';
 import { fromBinary } from '@bufbuild/protobuf';
 import { DeliverySchema } from './generated/snapshot_pb';
 import type * as Wire from './generated/snapshot_pb';
-import { decodePosition, decodeAngle } from './precision';
+import { decodePosition, decodeAngle, applyPositionDelta, applyAngleDelta } from './precision';
 
 // Project generated records explicitly. Optional presence survives until the
 // semantic validator checks required fields and game rules in protocol.ts.
@@ -26,7 +28,7 @@ function fields<T extends object>(value: T): T {
   return value;
 }
 
-export function decodeSnapshotDelivery(bytes: Uint8Array) {
+export function decodeSnapshotDelivery(bytes: Uint8Array, previous?: StateUpdate) {
   const value = fromBinary(DeliverySchema, bytes, { readUnknownFields: false });
   if (value.kind !== 'state') throw new Error('Unexpected binary delivery kind.');
   if (!value.body) throw new Error('Missing binary state.');
@@ -39,7 +41,7 @@ export function decodeSnapshotDelivery(bytes: Uint8Array) {
     eventThrough: integer(scalar(value, 'eventThrough')),
     sentAtMs: integer(scalar(value, 'sentAtMs')),
     kind: scalar(value, 'kind'),
-    body: snapshot(value.body),
+    body: snapshot(value.body, previous),
   });
 }
 
@@ -56,19 +58,89 @@ function entities<T, U>(
   return group.values.map(convert);
 }
 
-function snapshot(value: Wire.Snapshot) {
+function snapshot(value: Wire.Snapshot, previous?: StateUpdate) {
+  const baseTick = integer(scalar(value, 'playerBaseTick'));
+  const base = baseTick === undefined ? undefined : previous;
+  if (
+    baseTick !== undefined &&
+    (!base ||
+      base.tick !== baseTick ||
+      integer(scalar(value, 'tick')) !== baseTick + SNAPSHOT_INTERVAL_TICKS ||
+      !value.match ||
+      integer(scalar(value.match, 'round')) !== base.match.round ||
+      !!base.local !== !!value.local)
+  )
+    throw new Error('Missing or mismatched player baseline.');
+  if (value.poseDelta.length !== (base?.players.length ?? 0) * 3)
+    throw new Error('Pose count differs from roster.');
+
+  const updated = base && applyPlayerDelta(value, base);
+  const prior = base?.local ?? undefined;
+  const owner = prior && updated?.find((p) => p.id === prior.id);
   return fields({
     capturedAtMs: integer(scalar(value, 'capturedAtMs')),
     eventCut: integer(scalar(value, 'eventCut')),
     match: optional(value.match, match),
-    players: value.players.map(player),
-    local: optional(value.local, local) ?? null,
+    players: updated ?? value.players.map(player),
+    local: value.local ? local(value.local, prior, owner?.state) : null,
     type: scalar(value, 'type'),
     version: scalar(value, 'version'),
     tick: integer(scalar(value, 'tick')),
     flags: value.flags?.values.map(flag),
     items: entities(value.items, item),
     projectiles: entities(value.projectiles, projectile),
+  });
+}
+
+// Replay clocks only across one capture and always apply explicit scalar
+// overrides, including zero and negative zero.
+function applyPlayerDelta(value: Wire.Snapshot, base: StateUpdate) {
+  if (value.players.length > base.players.length) throw new Error('Excess player overrides.');
+  const overrides = new Map<number, ReturnType<typeof player>>();
+  for (const raw of value.players) {
+    const patch = player(raw);
+    if (
+      patch.id === undefined ||
+      overrides.has(patch.id) ||
+      !base.players.some((p) => p.id === patch.id) ||
+      patch.team !== undefined ||
+      patch.nickname !== undefined ||
+      patch.nicknameColors !== undefined ||
+      patch.appearance !== undefined ||
+      patch.state?.x !== undefined ||
+      patch.state?.y !== undefined ||
+      patch.state?.angle !== undefined
+    )
+      throw new Error('Invalid player override.');
+    overrides.set(patch.id, patch);
+  }
+  return base.players.map((before, i) => {
+    const patch = overrides.get(before.id);
+    const old = before.state;
+    const equipment = { ...old.equipment };
+    let cooldown = old.cooldown;
+    if (before.status === 'alive') {
+      for (let step = 0; step < SNAPSHOT_INTERVAL_TICKS; step++) {
+        cooldown = Math.max(0, cooldown - TICK_SECONDS);
+        equipment.sinceShot += TICK_SECONDS;
+        equipment.protection = Math.max(0, equipment.protection - TICK_SECONDS);
+        equipment.meleeDelay = Math.max(0, equipment.meleeDelay - TICK_SECONDS);
+      }
+    }
+    return {
+      id: before.id,
+      hp: patch?.hp ?? before.hp,
+      status: patch?.status ?? before.status,
+      life: patch?.life ?? before.life,
+      bornTick: patch?.bornTick ?? before.bornTick,
+      state: {
+        x: applyPositionDelta(old.x, value.poseDelta[i * 3]!),
+        y: applyPositionDelta(old.y, value.poseDelta[i * 3 + 1]!),
+        angle: applyAngleDelta(old.angle, value.poseDelta[i * 3 + 2]!),
+        cooldown: patch?.state?.cooldown ?? cooldown,
+        equipment: Object.assign(equipment, patch?.state?.equipment),
+      },
+    };
   });
 }
 
@@ -116,51 +188,69 @@ function remoteEquipment(value: Wire.RemoteEquipment) {
   });
 }
 
-function local(value: Wire.Local) {
+function local(value: Wire.Local, previous?: LocalCheckpoint, shared?: RemoteState) {
+  const id = integer(scalar(value, 'id'));
+  if (previous) {
+    if (id !== previous.id || !shared) throw new Error('Local checkpoint changed owner.');
+    // The current roster supplies only fields transmitted at full precision.
+    const current = value.state;
+    const gear = current?.equipment;
+    if (
+      !gear ||
+      Object.hasOwn(current, 'cooldown') ||
+      Object.keys(shared.equipment).some((key) => Object.hasOwn(gear, key))
+    )
+      throw new Error('Malformed local checkpoint delta.');
+  }
   return fields({
-    id: integer(scalar(value, 'id')),
-    state: optional(value.state, state),
+    id,
+    state: value.state && state(value.state, previous?.state, shared),
     ack: integer(scalar(value, 'ack')),
-    diedTick: integer(scalar(value, 'diedTick')),
-    seed: scalar(value, 'seed'),
+    diedTick: integer(scalar(value, 'diedTick')) ?? previous?.diedTick,
+    seed: scalar(value, 'seed') ?? previous?.seed,
   });
 }
 
-function state(value: Wire.State) {
+function state(value: Wire.State, previous?: LocalCheckpoint['state'], shared?: RemoteState) {
   return fields({
-    x: scalar(value, 'x'),
-    y: scalar(value, 'y'),
-    vx: scalar(value, 'vx'),
-    vy: scalar(value, 'vy'),
-    angle: scalar(value, 'angle'),
-    cooldown: scalar(value, 'cooldown'),
-    spread: scalar(value, 'spread'),
-    equipment: optional(value.equipment, equipment),
+    x: scalar(value, 'x') ?? previous?.x,
+    y: scalar(value, 'y') ?? previous?.y,
+    vx: scalar(value, 'vx') ?? previous?.vx,
+    vy: scalar(value, 'vy') ?? previous?.vy,
+    angle: scalar(value, 'angle') ?? previous?.angle,
+    cooldown: shared?.cooldown ?? scalar(value, 'cooldown'),
+    spread: scalar(value, 'spread') ?? previous?.spread,
+    equipment:
+      value.equipment && equipment(value.equipment, previous?.equipment, shared?.equipment),
   });
 }
 
-function equipment(value: Wire.Equipment) {
+function equipment(
+  value: Wire.Equipment,
+  previous?: LocalCheckpoint['state']['equipment'],
+  shared?: RemoteState['equipment'],
+) {
   return fields({
-    heat: scalar(value, 'heat'),
-    overheated: scalar(value, 'overheated'),
-    charge: scalar(value, 'charge'),
-    fireTime: scalar(value, 'fireTime'),
-    sinceShot: scalar(value, 'sinceShot'),
-    scopeHeight: scalar(value, 'scopeHeight'),
-    rocketActive: scalar(value, 'rocketActive'),
-    rocketAge: scalar(value, 'rocketAge'),
-    primaryAction: scalar(value, 'primaryAction'),
-    barrel: scalar(value, 'barrel'),
-    secondaryActivated: scalar(value, 'secondaryActivated'),
-    primary: scalar(value, 'primary'),
-    secondary: scalar(value, 'secondary'),
-    grenades: scalar(value, 'grenades'),
-    molotovs: scalar(value, 'molotovs'),
-    shells: scalar(value, 'shells'),
-    meleeDelay: scalar(value, 'meleeDelay'),
-    throwDelay: scalar(value, 'throwDelay'),
-    protection: scalar(value, 'protection'),
-    action: scalar(value, 'action'),
+    heat: scalar(value, 'heat') ?? previous?.heat,
+    overheated: scalar(value, 'overheated') ?? previous?.overheated,
+    charge: shared?.charge ?? scalar(value, 'charge'),
+    fireTime: scalar(value, 'fireTime') ?? previous?.fireTime,
+    sinceShot: shared?.sinceShot ?? scalar(value, 'sinceShot'),
+    scopeHeight: scalar(value, 'scopeHeight') ?? previous?.scopeHeight,
+    rocketActive: scalar(value, 'rocketActive') ?? previous?.rocketActive,
+    rocketAge: scalar(value, 'rocketAge') ?? previous?.rocketAge,
+    primaryAction: scalar(value, 'primaryAction') ?? previous?.primaryAction,
+    barrel: scalar(value, 'barrel') ?? previous?.barrel,
+    secondaryActivated: scalar(value, 'secondaryActivated') ?? previous?.secondaryActivated,
+    primary: shared?.primary ?? scalar(value, 'primary'),
+    secondary: shared?.secondary ?? scalar(value, 'secondary'),
+    grenades: scalar(value, 'grenades') ?? previous?.grenades,
+    molotovs: scalar(value, 'molotovs') ?? previous?.molotovs,
+    shells: shared?.shells ?? scalar(value, 'shells'),
+    meleeDelay: shared?.meleeDelay ?? scalar(value, 'meleeDelay'),
+    throwDelay: scalar(value, 'throwDelay') ?? previous?.throwDelay,
+    protection: shared?.protection ?? scalar(value, 'protection'),
+    action: scalar(value, 'action') ?? previous?.action,
   });
 }
 

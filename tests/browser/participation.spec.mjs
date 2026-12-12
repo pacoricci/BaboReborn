@@ -1,11 +1,12 @@
 import { test, expect } from '@playwright/test';
-import { parseDelivery } from '../../frontend/src/network/protocol.ts';
+import { createDeliveryParser } from '../../frontend/src/network/protocol.ts';
 
 function observe(page) {
   const messages = [];
   page.on('websocket', (socket) => {
     const url = new URL(socket.url());
     if (url.pathname === '/ws' && url.searchParams.get('info') !== '1') {
+      const parseDelivery = createDeliveryParser();
       socket.on('framereceived', ({ payload }) => messages.push(parseDelivery(payload).body));
     }
   });

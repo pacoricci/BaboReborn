@@ -207,6 +207,9 @@ func (r *roomRuntime) pump() error {
 	return nil
 }
 func encodeDelivery(e replication.Envelope) ([]byte, error) {
+	if e.Kind == replication.Events || e.Kind == replication.Cues {
+		return wire.EncodeBatchDelivery(e.Connection, e.Sequence, e.Generation, e.EventThrough, e.SentAtMS, e.Kind == replication.Cues, e.Body), nil
+	}
 	if e.Kind == replication.State {
 		return wire.EncodeStateDelivery(e.Connection, e.Sequence, e.Generation, e.EventThrough, e.SentAtMS, e.Body)
 	}

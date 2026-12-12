@@ -1,5 +1,6 @@
 import { PROTOCOL } from '../../frontend/src/contracts/session.ts';
-import { parseDelivery } from '../../frontend/src/network/protocol.ts';
+import { parseUpload } from './fixtures/upload.mjs';
+import { createDeliveryParser } from '../../frontend/src/network/protocol.ts';
 import { AUDIO_SAMPLES, sampleFiles } from '../../frontend/src/presentation/audio/audio-catalog.ts';
 import { test, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
@@ -113,10 +114,11 @@ async function enterRoom(page, index, name, bots = 0) {
     if (url.pathname !== '/ws' || url.searchParams.get('info') === '1') return;
     wire.socket = socket;
     socket.on('framesent', ({ payload }) => {
-      const message = JSON.parse(String(payload));
+      const message = parseUpload(payload);
       wire.sent.push(message.type);
       if (message.type === 'input') wire.inputs.push(...message.inputs);
     });
+    const parseDelivery = createDeliveryParser();
     socket.on('framereceived', ({ payload }) => {
       const frame = parseDelivery(payload);
       wire.frames.push(frame);
@@ -223,8 +225,7 @@ test('multi-rate state stays complete in the browser across omitted groups and r
       { timeout: 45000 },
     )
     .toBe(true);
-  const frames = [];
-  wire.socket.on('framereceived', ({ payload }) => frames.push(parseDelivery(payload)));
+  const { frames } = wire;
   const verifyExport = async () => {
     const downloaded = page.waitForEvent('download');
     await page.keyboard.press('F8');
@@ -320,6 +321,7 @@ test('multi-rate state stays complete in the browser across omitted groups and r
       phase = state.match.phase;
     }
   }
+  const beforePause = frames.length;
   await page.evaluate(() => {
     const end = performance.now() + 1000;
     while (performance.now() < end) {
@@ -328,12 +330,14 @@ test('multi-rate state stays complete in the browser across omitted groups and r
   });
   await expect
     .poll(() =>
-      frames.some((frame) => frame.kind === 'installation' && frame.body.type === 'resync'),
+      frames
+        .slice(beforePause)
+        .some((frame) => frame.kind === 'installation' && frame.body.type === 'resync'),
     )
     .toBe(true);
-  const recovery = frames.find(
-    (frame) => frame.kind === 'installation' && frame.body.type === 'resync',
-  );
+  const recovery = frames
+    .slice(beforePause)
+    .find((frame) => frame.kind === 'installation' && frame.body.type === 'resync');
   expect(Array.isArray(recovery.body.state.items)).toBe(true);
   await expect
     .poll(() =>
@@ -481,7 +485,7 @@ test('release match exports recent diagnostics with L, F8 and the settings actio
     const send = WebSocket.prototype.send;
     let releases = 0;
     WebSocket.prototype.send = function (data) {
-      if (JSON.parse(data).type === 'release') releases++;
+      if (typeof data === 'string' && JSON.parse(data).type === 'release') releases++;
       return send.call(this, data);
     };
     try {
@@ -618,11 +622,6 @@ test('local login, global room entry, watch, then explicit participation', async
   await page.mouse.move(600, 300);
   await page.mouse.down();
   const releases = wire.sent.filter((type) => type === 'release').length;
-  const transitions = [];
-  wire.socket.on('framereceived', ({ payload }) => {
-    const frame = parseDelivery(payload);
-    if (frame.kind === 'installation') transitions.push(frame.body.type);
-  });
   await page.keyboard.down('h');
   await expect(help).toBeVisible();
   await page.keyboard.down('h'); // Browser repeat must not close the window.
@@ -816,6 +815,7 @@ test('global skin follows a guest into either community without community conten
       const url = new URL(socket.url());
       if (url.pathname !== '/ws' || url.searchParams.get('info') === '1') return;
       const metadata = new Map();
+      const parseDelivery = createDeliveryParser();
       socket.on('framereceived', ({ payload }) => {
         const frame = parseDelivery(payload);
         const message = frame.body;
@@ -962,8 +962,7 @@ test('activity events stay visible once across a history-only installation and r
   const wire = await enterRoom(page, 0, 'Activity checkpoint');
   await page.getByRole('button', { name: 'Play', exact: true }).click();
   await expect.poll(() => wire.states.at(-1)).toBe('alive');
-  const frames = [];
-  wire.socket.on('framereceived', ({ payload }) => frames.push(parseDelivery(payload)));
+  const { frames } = wire;
   // A second tab for the same account replaces the first session. Use a distinct guest.
   const guest = await browser.newContext();
   const newcomer = await guest.newPage();
@@ -1035,21 +1034,21 @@ for (const joinDuringPause of [false, true])
       `Congestion recovery ${joinDuringPause ? 'pending' : 'ack'}`,
     );
     await enableDiagnostics(page);
-    const frames = [];
+    const { frames } = wire;
     const receipts = [];
     let closed = false;
     wire.socket.on('close', () => {
       closed = true;
     });
-    wire.socket.on('framereceived', ({ payload }) => frames.push(parseDelivery(payload)));
     wire.socket.on('framesent', ({ payload }) => {
-      const message = JSON.parse(String(payload));
+      const message = parseUpload(payload);
       if (message.type === 'receipt') receipts.push(message.receipt);
     });
     if (!joinDuringPause) {
       await page.getByRole('button', { name: 'Play', exact: true }).click();
       await expect.poll(() => wire.states.at(-1)).toBe('alive');
     }
+    const beforePause = frames.length;
     await page.evaluate((joinDuringPause) => {
       const end = performance.now() + 1000;
       while (performance.now() < end) {
@@ -1059,12 +1058,14 @@ for (const joinDuringPause of [false, true])
     }, joinDuringPause);
     await expect
       .poll(() =>
-        frames.some((frame) => frame.kind === 'installation' && frame.body.type === 'resync'),
+        frames
+          .slice(beforePause)
+          .some((frame) => frame.kind === 'installation' && frame.body.type === 'resync'),
       )
       .toBe(true);
-    const recovery = frames.find(
-      (frame) => frame.kind === 'installation' && frame.body.type === 'resync',
-    );
+    const recovery = frames
+      .slice(beforePause)
+      .find((frame) => frame.kind === 'installation' && frame.body.type === 'resync');
     await expect
       .poll(() =>
         receipts.some(
@@ -1222,6 +1223,7 @@ test('nickname colors persist, preserve edited letters and reach other players',
     observer.on('websocket', (socket) => {
       const url = new URL(socket.url());
       if (url.pathname !== '/ws' || url.searchParams.get('info') === '1') return;
+      const parseDelivery = createDeliveryParser();
       socket.on('framereceived', ({ payload }) => {
         const frame = parseDelivery(payload);
         received.push(...(frame.body.state?.players ?? frame.body.players ?? []));

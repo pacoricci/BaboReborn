@@ -1,10 +1,11 @@
 package replication
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
+
+	"baboreborn/backend/server/wire"
 )
 
 type candidate struct {
@@ -87,10 +88,7 @@ func (r *Room) Next(id int) (*Packet, error) {
 				if p.cues == nil || p.cues.tick > p.stateTick {
 					continue
 				}
-				body, err := eventBody(p.cues.tick, p.sentThrough, p.sentThrough, []json.RawMessage{}, p.cues.body)
-				if err != nil {
-					return nil, err
-				}
+				body := append(wire.BatchBody(p.cues.tick, p.sentThrough, p.cues.count, len(p.cues.body)), p.cues.body...)
 				c = candidate{kind: Cues, body: body, through: p.sentThrough, generation: p.sentGeneration}
 			}
 			packet, err := r.commit(p, c, now)
@@ -141,13 +139,9 @@ func (r *Room) events(p *peer, now time.Time) (candidate, error) {
 		payloadBytes += len(rec.body)
 	}
 	for {
-		payloads := make([]json.RawMessage, 0, len(picked))
+		body := wire.BatchBody(p.stateTick, p.sentThrough, len(picked), payloadBytes)
 		for _, rec := range picked {
-			payloads = append(payloads, rec.body)
-		}
-		body, err := eventBody(p.stateTick, p.sentThrough, through, payloads, json.RawMessage(`[]`))
-		if err != nil {
-			return candidate{}, err
+			body = append(body, rec.body...)
 		}
 		c := candidate{kind: Events, body: body, through: through, generation: p.sentGeneration}
 		data, err := r.encode(r.envelope(p, c, now))
@@ -217,6 +211,7 @@ func (r *Room) commit(p *peer, c candidate, now time.Time) (*Packet, error) {
 			p.stateTick = checkpoint.tick
 			p.stateCut = checkpoint.cut
 			p.retainState(checkpoint, now, true)
+			p.hasPlayerBase = false // JSON installations have unquantized poses.
 			if p.pending != nil && p.pending.tick <= checkpoint.tick {
 				p.pending = nil
 			}
@@ -237,6 +232,7 @@ func (r *Room) commit(p *peer, c candidate, now time.Time) (*Packet, error) {
 			p.stateTick = c.state.tick
 			p.stateCut = c.state.cut
 			p.retainState(c.state, now, c.standings)
+			p.hasPlayerBase = true
 			p.pending = nil
 		case Events:
 			p.sentThrough = c.through

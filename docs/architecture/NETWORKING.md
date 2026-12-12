@@ -78,12 +78,36 @@ batches receipts with a 25 ms flush timer; installations can flush immediately.
 
 ## Encoding and compatibility
 
-State deliveries use [binary protobuf](../../protocol/snapshot.proto); other
-envelopes and client messages use JSON. Generated bindings live in
-`backend/server/wire/pb/` and `frontend/src/network/generated/`. Precision is controlled in
-[Go](../../backend/server/wire/precision.go) and
-[TypeScript](../../frontend/src/network/precision.ts); remote wire state and the
-local replay checkpoint have different requirements.
+Protocol 2 keeps installations, authentication, probes and other infrequent
+controls in JSON. The browser sends [binary inputs and receipts](../../frontend/src/network/upload.ts).
+Commands retain their sequence, life, aim, view and action data. Keyboard axes
+use a single byte. Analog axes, aim coordinates and interpolation fractions
+retain binary64 precision. The [server reader](../../backend/server/transport/upload.go)
+also accepts text commands from internal clients.
+
+State deliveries use [binary protobuf](../../protocol/snapshot.proto). Generated
+bindings live in `backend/server/wire/pb/` and `frontend/src/network/generated/`.
+The server can send [player changes](../../backend/server/wire/player_delta.go)
+against the preceding capture when that binary state was committed to the
+same ordered socket. The round, membership, metadata and player order must
+match. An installation, skipped capture, changed roster or larger delta selects
+a complete player update. Other groups keep their own selection rules.
+
+Remote poses carry differences of independently quantized endpoints, in the
+same [position and angle units](../../frontend/src/network/precision.ts) as a
+full roster. The [decoder](../../frontend/src/network/protobuf.ts) advances
+predictable timers by four simulation steps. The server supplies overrides for
+every binary64 difference, including resets. The local checkpoint reuses exact
+fields from the roster and its own previous checkpoint. Local pose, velocity and
+other prediction values retain full precision. Each socket owns one
+`createDeliveryParser()` and resets its player history on installation.
+
+[Event and cue batches](../../backend/server/wire/batch.go) use a zero prefix
+(invalid as a protobuf field tag), bounded counts and positional records.
+Identical vector components are shared within a record. The
+[reader](../../frontend/src/network/batch.ts) reconstructs the same delivery
+objects before semantic validation. Ordered event progress, private filtering
+and transient cue expiry apply independently of encoding.
 
 WebSocket compression is negotiated without context takeover, independently of
 field selection and protobuf encoding.
@@ -132,3 +156,5 @@ the commit, scenario, population, cadence, compression negotiation, and raw resu
 when comparing changes. Distinguish payload from transport bytes, capture from
 delivery, and writes from receipt. Measure state age, corrections, interpolation
 starvation, and frame time alongside bandwidth.
+See the [protocol 2 measurements](BANDWIDTH.md) for the active workload,
+socket counters, replay checks and reproduction commands.

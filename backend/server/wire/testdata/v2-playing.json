@@ -62,7 +62,7 @@
       }
     ],
     "type": "snapshot",
-    "version": 1,
+    "version": 2,
     "tick": 20,
     "players": [
       {
@@ -156,7 +156,7 @@
   },
   "events": {
     "type": "events",
-    "version": 1,
+    "version": 2,
     "tick": 20,
     "after": 0,
     "through": 32,
