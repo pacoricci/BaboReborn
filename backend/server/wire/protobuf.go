@@ -150,7 +150,9 @@ func EncodeRules(v MatchRules) ([]byte, error) {
 	return e.marshal(p)
 }
 func (e *protoEncoder) scores(v TeamScores) *pb.Scores {
-	p := func() *pb.Scores { p := new(pb.Scores); p.SetBlue(int64(v.Blue)); p.SetRed(int64(v.Red)); return p }()
+	p := new(pb.Scores)
+	p.SetBlue(int64(v.Blue))
+	p.SetRed(int64(v.Red))
 	return p
 }
 func EncodeScores(v TeamScores) ([]byte, error) {
@@ -168,7 +170,9 @@ func (e *protoEncoder) standing(v Standing) *pb.Standing {
 	return p
 }
 func (e *protoEncoder) point(v Point2) *pb.Point {
-	p := func() *pb.Point { p := new(pb.Point); p.SetX(e.number(v.X)); p.SetY(e.number(v.Y)); return p }()
+	p := new(pb.Point)
+	p.SetX(e.number(v.X))
+	p.SetY(e.number(v.Y))
 	return p
 }
 func (e *protoEncoder) vec3(v core.Vec3) *pb.Vec3 {

@@ -3,6 +3,8 @@ package administration
 import (
 	"errors"
 	"net/http"
+
+	"baboreborn/backend/server/access"
 )
 
 // Error text is the public API code; status classification uses identity, not text.
@@ -20,7 +22,8 @@ func errorStatus(err error) int {
 	case errors.Is(err, errOperationPending):
 		return http.StatusConflict
 	case errors.Is(err, errStorageUnavailable), errors.Is(err, errStorageRead),
-		errors.Is(err, errStorageWrite), errors.Is(err, errStorageCommit):
+		errors.Is(err, errStorageWrite), errors.Is(err, errStorageCommit),
+		errors.Is(err, access.ErrCentralUnavailable), errors.Is(err, access.ErrInvalidAccountResponse):
 		return http.StatusServiceUnavailable
 	default:
 		return http.StatusForbidden

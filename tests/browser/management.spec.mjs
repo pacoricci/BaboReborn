@@ -89,6 +89,11 @@ test('desktop room editor keeps drafts, renames a live match and limits pending 
   await server(page).getByRole('link', { name: 'Manage rooms and access' }).click();
   await page.getByRole('button', { name: 'Create room', exact: true }).click();
   const editor = page.getByRole('dialog');
+  await editor.getByLabel('Bots', { exact: true }).fill('2');
+  page.once('dialog', (prompt) => prompt.dismiss());
+  await editor.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(editor.getByLabel('Bots', { exact: true })).toHaveValue('2');
+  await editor.getByLabel('Bots', { exact: true }).fill('0');
   await editor.getByLabel('Name', { exact: true }).fill('UX live room');
   await expect(editor.getByLabel('Reason', { exact: true })).toHaveCount(0);
   await editor.getByRole('button', { name: 'Save room', exact: true }).click();

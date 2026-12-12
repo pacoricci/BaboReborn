@@ -109,6 +109,9 @@ void test('CTF carrier relationships are validated after restoring omitted teams
   bad.flags![1]!.carrierId = 0;
   assert.throws(() => restoreSnapshot(decode(bad), before), /flags/);
   assert.throws(() => restoreSnapshot(decode({ ...next, flags: [] }), before), /flags/);
+  delete next.flags;
+  next.players[0]!.status = 'dead';
+  assert.throws(() => restoreSnapshot(decode(next), before), /flags/);
 });
 
 void test('entity deltas retain immutable references and explicitly remove IDs', () => {

@@ -3,7 +3,6 @@
 ## Supported versions
 
 Security fixes target the latest release, including `0.x` versions; backports are not guaranteed.
-Before the first release, report against `main`.
 
 ## Report a vulnerability
 

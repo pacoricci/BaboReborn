@@ -238,7 +238,9 @@ export function createRegistry(
         'Remove registration',
         'Remove this server from the portal and disconnect its players. Local room definitions and data remain on the host.',
         async () => {
-          await registryAPI(`/api/v1/manage/servers/${server()!.id}`, 'DELETE');
+          await registryAPI(`/api/v1/manage/servers/${server()!.id}`, 'DELETE', {
+            revision: server()!.revision,
+          });
           await finish(`${server()!.name} removed from the portal.`);
         },
       );

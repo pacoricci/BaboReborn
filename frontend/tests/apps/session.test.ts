@@ -7,6 +7,26 @@ import { HeldAction } from '../../src/apps/match/held-action';
 import { own, snap, welcome, batch, eventHeader } from '../support/online';
 const input = () => ({ x: 1, y: 0, aim: { x: 10, y: 4 }, fire: false, secondary: false });
 
+void test('activity history waits for the first clock estimate and expires at its original deadline', () => {
+  const activity = {
+    kind: 'connected' as const,
+    id: 1,
+    round: 1,
+    tick: 1,
+    occurredAtMs: 100,
+    actor: { id: 1, nickname: 'Player 1', team: 'none' as const },
+  };
+  const session = new OnlineSession({ ...welcome, activities: [activity], eventCut: 1 });
+  session.receive({ ...snap(2), eventCut: 1 }, 1000, Infinity);
+  assert.equal(session.activityFeed.visible(1000).length, 0);
+  session.receive({ ...snap(3), eventCut: 1 }, 1100, 1600);
+  assert.deepEqual(
+    session.activityFeed.visible(1100).map((row) => row.event),
+    [activity],
+  );
+  assert.equal(session.activityFeed.visible(9600).length, 0);
+});
+
 void test('pickup reuse preserves exact positions and independent grenades until explicit removal', () => {
   const session = new OnlineSession(welcome);
   const initial = snap(1);

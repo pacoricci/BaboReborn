@@ -108,7 +108,9 @@ void startWithContent(
       renderer.scene.dispose();
       renderer.engine.dispose();
     };
-    window.addEventListener('pagehide', dispose, { once: true });
+    window.addEventListener('pagehide', (event) => {
+      if (!event.persisted) dispose();
+    });
     try {
       await renderer.scene.whenReadyAsync();
       status.textContent = `Ready · ${arena.name} · ${decals.length} decals`;

@@ -10,7 +10,7 @@ COPY content/maps ./content/maps
 COPY scripts/build/*.mjs ./scripts/build/
 RUN npm run build:release && node scripts/build/embed-assets.mjs
 
-FROM --platform=$BUILDPLATFORM golang:1.27.4-trixie AS go-build
+FROM --platform=$BUILDPLATFORM golang:1.27.5-trixie AS go-build
 ARG RELEASE_VERSION=dev
 WORKDIR /src
 COPY go.mod go.sum ./

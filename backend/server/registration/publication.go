@@ -14,9 +14,9 @@ func (c *Client) Publish(ctx context.Context) error {
 		return nil
 	}
 	c.mu.RLock()
-	key, d := c.key, c.current
+	key, d, pairing := c.key, c.current, c.code != ""
 	c.mu.RUnlock()
-	if d.ID == "" || d.Status != "active" || d.PublicKey != registry.Public(key) {
+	if pairing || d.ID == "" || d.Status != "active" || d.PublicKey != registry.Public(key) {
 		return nil
 	}
 	nonce, err := c.nonce(ctx, key, registry.NonceRequest{Purpose: "publication", ServerID: d.ID})

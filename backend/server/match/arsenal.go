@@ -44,7 +44,7 @@ func (w *World) deploy(p *Player, angle float64) {
 		return
 	}
 	for _, entity := range w.Projectiles {
-		if entity.Owner == p.ID && entity.Kind == "minibot" && entity.Expires > w.Tick {
+		if entity.Owner == p.ID && entity.ownerLife == p.Life && entity.Kind == "minibot" && entity.Expires > w.Tick {
 			return
 		}
 	}
@@ -66,7 +66,7 @@ func (w *World) arsenalEntity(p *Projectile) bool {
 	case "rocket":
 		w.rocket(p)
 	case "minibot":
-		if owner := w.Find(p.Owner); owner == nil || owner.Status != "alive" {
+		if owner := w.Find(p.Owner); owner == nil || owner.Status != "alive" || owner.Life != p.ownerLife {
 			p.Expires = w.Tick
 			return true
 		}

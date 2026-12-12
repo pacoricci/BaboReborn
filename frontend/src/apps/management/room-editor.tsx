@@ -3,7 +3,7 @@ import { MapRotation } from './map-rotation';
 import { Dialog } from '../../ui/dialog';
 import type { RoomConfig } from '../../contracts/server';
 import { MODES, MODE_NAMES } from '../../contracts/mode';
-import { roomRulesChanged, validateRoom } from './rules';
+import { MAX_ROTATION_MAPS, roomRulesChanged, validateRoom } from './rules';
 import type { RoomEditor, StaffApplication } from './staff-application';
 
 export function EditRoom(props: { app: StaffApplication; editor: RoomEditor }) {
@@ -31,14 +31,15 @@ export function EditRoom(props: { app: StaffApplication; editor: RoomEditor }) {
         return map.id === next.id && map.name === next.name && map.ctf === next.ctf;
       }),
   });
-  const restart = () => !!props.editor.id && roomRulesChanged(props.editor.config, config());
-  const changed = () => !props.editor.id || restart() || config().name !== props.editor.config.name;
+  const rulesChanged = () => roomRulesChanged(props.editor.config, config());
+  const restart = () => !!props.editor.id && rulesChanged();
+  const changed = () => rulesChanged() || config().name !== props.editor.config.name;
   const patch = (value: Partial<RoomConfig>) => {
     setConfig((current) => ({ ...current, ...value }));
     setError('');
   };
   const preventLoss = (event: BeforeUnloadEvent) => {
-    if (restart() || config().name !== props.editor.config.name) event.preventDefault();
+    if (changed()) event.preventDefault();
   };
   window.addEventListener('beforeunload', preventLoss);
   onCleanup(() => window.removeEventListener('beforeunload', preventLoss));
@@ -52,11 +53,7 @@ export function EditRoom(props: { app: StaffApplication; editor: RoomEditor }) {
       setReview(false);
       return;
     }
-    if (
-      (restart() || config().name !== props.editor.config.name) &&
-      !window.confirm('Discard your unsaved room settings?')
-    )
-      return;
+    if (changed() && !window.confirm('Discard your unsaved room settings?')) return;
     props.app.closeEditor();
   }
   function submit() {
@@ -268,7 +265,10 @@ export function EditRoom(props: { app: StaffApplication; editor: RoomEditor }) {
                 </section>
                 <section class="rotation-summary" aria-label="Map rotation">
                   <h3>
-                    Map rotation <small>{config().rotation.length}/16</small>
+                    Map rotation{' '}
+                    <small>
+                      {config().rotation.length}/{MAX_ROTATION_MAPS}
+                    </small>
                   </h3>
                   <p>
                     {config()
@@ -307,7 +307,7 @@ export function EditRoom(props: { app: StaffApplication; editor: RoomEditor }) {
                 <button
                   class="primary"
                   type="submit"
-                  disabled={state.busy || state.accessBlocked || !changed()}
+                  disabled={state.busy || state.accessBlocked || (!!props.editor.id && !changed())}
                 >
                   {state.busy
                     ? 'Saving…'

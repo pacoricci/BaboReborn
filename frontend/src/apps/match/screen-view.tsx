@@ -592,7 +592,11 @@ export function mountMatchScreen(
           <p class="muted" role="status" hidden={!fullscreenError()}>
             {fullscreenError()}
           </p>
-          <p id="reconnect-note" class="muted" hidden={!state.failed || !state.hasSession}>
+          <p
+            id="reconnect-note"
+            class="muted"
+            hidden={!state.failed || !state.hasSession || !state.guest}
+          >
             Reconnecting resets your score.
           </p>
         </main>

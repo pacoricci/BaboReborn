@@ -1,4 +1,4 @@
-import { authentication, maintainProof, onProof, watchAccount } from './identity';
+import { authentication, onProof, watchAccount } from './identity';
 // Browser WebSocket adapter. The application owns session transitions and presentation.
 import { CLOSE, CLOSE_REASON, PROTOCOL } from '../contracts/session';
 import type { ClientMessage, Delivery, Receipt, AuthorityTime } from '../contracts/session';
@@ -6,7 +6,6 @@ import { parseDelivery } from './protocol';
 import { AuthorityClock } from './clock';
 import { payloadBytes } from './payload';
 import {
-  CLOCK_MAX_RTT_MS,
   PROBE_INTERVAL_MS,
   PROOF_RENEWAL_INTERVAL_MS,
   RECEIPT_FLUSH_MS,
@@ -38,7 +37,6 @@ export class Connection {
   private readonly receiptTimer: ReturnType<typeof setInterval>;
   private blockedSince: number | undefined;
   private recovery = false;
-  private probeNonce = -1;
   private stopped = false;
 
   payloadBytesIn = 0;
@@ -73,7 +71,7 @@ export class Connection {
         .catch(() => this.close(CLOSE.rejected, CLOSE_REASON.authenticationExpired));
     });
     this.renewal = setInterval(() => {
-      void maintainProof().catch(() =>
+      void authentication().catch(() =>
         this.close(CLOSE.rejected, CLOSE_REASON.authenticationExpired),
       );
     }, PROOF_RENEWAL_INTERVAL_MS);
@@ -87,13 +85,16 @@ export class Connection {
         const parsedAt = collecting ? performance.now() : now;
         if (collecting) this.payloadBytesIn += payloadBytes(event.data as string | ArrayBuffer);
 
-        if (message.kind === 'probe' && message.body.nonce === this.probeNonce) {
-          this.clock.observe(message.body.nonce, now, message.body.receivedAtMs, message.sentAtMs);
-          if (collecting) {
-            const measuredRtt =
-              now - message.body.nonce - (message.sentAtMs - message.body.receivedAtMs);
+        if (message.kind === 'probe') {
+          const measuredRtt = this.clock.observe(
+            message.body.nonce,
+            now,
+            message.body.receivedAtMs,
+            message.sentAtMs,
+          );
+          if (collecting && measuredRtt !== undefined) {
             handlers.diagnostic?.('probe', now, {
-              rttMs: measuredRtt >= 0 && measuredRtt <= CLOCK_MAX_RTT_MS ? measuredRtt : null,
+              rttMs: measuredRtt,
               parseMs: parsedAt - now,
               clientSentAtMs: message.body.nonce,
               serverReceivedAtMs: message.body.receivedAtMs,
@@ -183,8 +184,9 @@ export class Connection {
   }
   private probe(): void {
     if (!this.available()) return;
-    this.probeNonce = performance.now();
-    this.write({ type: 'ping', nonce: this.probeNonce });
+    const nonce = performance.now();
+    this.clock.sentProbe(nonce);
+    this.write({ type: 'ping', nonce });
   }
   send(message: ClientMessage): void {
     if (message.type === 'receipt') {

@@ -87,21 +87,19 @@ export class OnlineInput {
       if (!(e.buttons & mask)) this.unpress(code);
       else this.press(code, handlers);
     };
-    canvas.addEventListener(
-      'pointermove',
-      (e) => {
-        pointerButton(e);
-        this.pointer = { x: e.clientX, y: e.clientY };
-        this.pointerKnown = true;
-        crosshair.style.left = `${this.pointer.x}px`;
-        crosshair.style.top = `${this.pointer.y}px`;
-      },
-      options,
-    );
+    const aimPointer = (e: PointerEvent) => {
+      this.pointer = { x: e.clientX, y: e.clientY };
+      this.pointerKnown = true;
+      crosshair.style.left = `${this.pointer.x}px`;
+      crosshair.style.top = `${this.pointer.y}px`;
+    };
+    canvas.addEventListener('pointermove', aimPointer, options);
+    canvas.addEventListener('pointermove', pointerButton, options);
     canvas.addEventListener(
       'pointerdown',
       (e) => {
         if (this.active && e.button >= 0 && e.button <= 2) {
+          aimPointer(e);
           canvas.setPointerCapture(e.pointerId);
         }
       },

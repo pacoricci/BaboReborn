@@ -104,7 +104,10 @@ func (s *Service) scheduleRoom(ctx context.Context, actor, actorRole, id string,
 		return Operation{}, errOperationPending
 	}
 	var exists int
-	if err := s.DB.QueryRowContext(ctx, "SELECT COUNT(*) FROM rooms WHERE id=$1", id).Scan(&exists); err != nil || exists != 1 {
+	if err := s.DB.QueryRowContext(ctx, "SELECT COUNT(*) FROM rooms WHERE id=$1", id).Scan(&exists); err != nil {
+		return Operation{}, errStorageRead
+	}
+	if exists == 0 {
 		return Operation{}, fmt.Errorf("room_not_found")
 	}
 	var prepared *transport.Server

@@ -160,7 +160,7 @@ func TestTLSVerificationTriesValidatedAddresses(t *testing.T) {
 	verifier.TLS = &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}
 	addresses := []netip.Addr{bad, good}
 	verifier.lookupNetIP = func(context.Context, string, string) ([]netip.Addr, error) { return addresses, nil }
-	if _, err := verifier.Check(context.Background(), server.URL, Public(key)); err != nil {
+	if _, err := verifier.Check(context.Background(), server.URL+"/", Public(key)); err != nil {
 		t.Fatal(err)
 	}
 	if httpsCalls.Load() != 1 || wsCalls.Load() != 1 {
@@ -177,5 +177,14 @@ func TestTLSVerificationTriesValidatedAddresses(t *testing.T) {
 	}
 	if httpsCalls.Load() != 1 || wsCalls.Load() != 1 {
 		t.Fatal("invalid address list was probed", httpsCalls.Load(), wsCalls.Load())
+	}
+
+	verifier.Expected.Protocol++
+	for _, ordered := range [][]netip.Addr{{good, bad}, {bad, good}} {
+		addresses = ordered
+		observed, err := verifier.Check(context.Background(), server.URL, Public(key))
+		if err == nil || err.Error() != "incompatible_server" || observed == nil || observed.Compatibility != expected {
+			t.Fatalf("lost signed mismatch for %v: %v, %v", addresses, observed, err)
+		}
 	}
 }

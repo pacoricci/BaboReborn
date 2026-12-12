@@ -51,7 +51,8 @@ func NewVerifier(origin string, development bool, expected Compatibility) *Verif
 // Check returns a signed observation on success or an HTTPS contract mismatch.
 // Other failures never produce a compatibility verdict.
 func (v *Verifier) Check(ctx context.Context, origin, key string) (*Probe, error) {
-	if identity.Origin(origin, v.Development) != nil {
+	origin, err := identity.CanonicalOrigin(origin, v.Development)
+	if err != nil {
 		return nil, fmt.Errorf("invalid_origin")
 	}
 	select {
@@ -89,17 +90,21 @@ func (v *Verifier) Check(ctx context.Context, origin, key string) (*Probe, error
 		}
 	}
 	var probeErr error
-	var observed *Probe
+	var result *Probe
 	for _, addr := range addresses {
-		observed, probeErr = v.checkAddress(ctx, origin, key, port, addr)
-		if probeErr == nil {
-			return observed, probeErr
+		observed, err := v.checkAddress(ctx, origin, key, port, addr)
+		if err == nil {
+			return observed, nil
+		}
+		// An unreachable address cannot invalidate a signed mismatch from another.
+		if observed != nil || result == nil {
+			result, probeErr = observed, err
 		}
 		if ctx.Err() != nil {
-			return observed, probeErr
+			break
 		}
 	}
-	return observed, probeErr
+	return result, probeErr
 }
 
 func (v *Verifier) checkAddress(ctx context.Context, origin, key, port string, addr netip.Addr) (*Probe, error) {

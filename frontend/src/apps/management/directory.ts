@@ -35,8 +35,8 @@ export function parseManagedRooms(raw: unknown): ManagedRoomDirectory {
       typeof map.id !== 'string' ||
       !/^[a-z0-9][a-z0-9-]{0,47}$/.test(map.id) ||
       typeof map.name !== 'string' ||
-      !map.name ||
-      map.name.length > 80
+      !map.name.trim() ||
+      [...map.name].length > 80
     )
       throw new Error('Invalid map catalog.');
   }

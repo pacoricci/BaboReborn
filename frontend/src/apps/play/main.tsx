@@ -151,7 +151,7 @@ void startWithContent(() => {
       location.assign(`/rooms/${ref}`);
     }
     onCleanup(() => latency.dispose());
-    const rows = () =>
+    const rows = createMemo(() =>
       visibleRooms(rooms(), {
         query: query(),
         mode: mode(),
@@ -160,7 +160,8 @@ void startWithContent(() => {
         sort: sort(),
         favorites: favorites(),
         pings: pings(),
-      });
+      }),
+    );
     return (
       <>
         <header class="rooms-header product-topbar">
@@ -336,20 +337,7 @@ void startWithContent(() => {
                         <td>{MODE_NAMES[room.mode]}</td>
                         <td>{room.map}</td>
                         <td class="room-slots">
-                          <Show
-                            when={room.details}
-                            fallback={
-                              <span>
-                                {room.occupied} / {room.capacity} slots
-                              </span>
-                            }
-                          >
-                            {(details) => (
-                              <span>
-                                {details().players} players · {details().bots} bots
-                              </span>
-                            )}
-                          </Show>
+                          {room.details.players} players · {room.details.bots} bots
                         </td>
                         <Ping origin={room.serverOrigin} />
                         <td>

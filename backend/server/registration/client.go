@@ -30,9 +30,7 @@ type Client struct {
 	publicationWake chan struct{}
 	Publication     func(context.Context) (registry.Publication, error)
 	mu              sync.RWMutex
-	DB              *sql.DB
 	Central         string
-	Development     bool
 	Compatibility   registry.Compatibility
 	Release         string
 	HTTP            *http.Client
@@ -49,8 +47,7 @@ func Open(ctx context.Context, db *sql.DB, central, codeFile string, development
 	if err != nil {
 		return nil, fmt.Errorf("valid central origin required")
 	}
-	central = canonical
-	c := &Client{DB: db, Central: strings.TrimRight(central, "/"), Development: development, Compatibility: compatibility, Release: release.Version, HTTP: &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}}
+	c := &Client{Central: canonical, Compatibility: compatibility, Release: release.Version, HTTP: &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}}
 	var previousCentral, raw, lastHash string
 	var privateKey, pendingKey []byte
 	err = db.QueryRowContext(ctx, "SELECT central,private_key,pending_key,pairing_code,descriptor,last_pairing_hash FROM association WHERE singleton=1").Scan(&previousCentral, &privateKey, &pendingKey, &c.code, &raw, &lastHash)
@@ -89,7 +86,7 @@ func Open(ctx context.Context, db *sql.DB, central, codeFile string, development
 			return nil, fmt.Errorf("cannot read pairing code")
 		}
 		code := strings.TrimSpace(string(data))
-		if len(code) != 43 {
+		if len(data) > 1024 || len(code) != 43 {
 			return nil, fmt.Errorf("invalid pairing code file")
 		}
 		if identity.Challenge(code) != lastHash {
@@ -105,9 +102,21 @@ func Open(ctx context.Context, db *sql.DB, central, codeFile string, development
 			}
 		}
 	}
+	if (c.code != "" && len(c.pending) != ed25519.PrivateKeySize) || (c.code == "" && len(c.pending) != 0) {
+		return nil, fmt.Errorf("invalid pending installation key")
+	}
 	return c, nil
 }
-func (c *Client) Snapshot() registry.Descriptor { c.mu.RLock(); defer c.mu.RUnlock(); return c.current }
+func (c *Client) Snapshot() registry.Descriptor {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	// A new pairing code can select a different registration. Only its verified
+	// identity may admit clients after the operator restarts with this code.
+	if c.code != "" {
+		return registry.Descriptor{}
+	}
+	return c.current
+}
 func (c *Client) post(ctx context.Context, path string, input, out any) error {
 	b, err := json.Marshal(input)
 	if err != nil {
@@ -202,29 +211,18 @@ func (c *Client) Step(ctx context.Context) error {
 	}
 	request := registry.Request{Action: "heartbeat", ServerID: current.ID}
 	if code != "" {
-		request.Action = "claim"
-		request.Code = code
+		// Central resolves the registration from the pairing code, including on recovery.
+		request = registry.Request{Action: "claim", Code: code}
 	}
 	d, err := c.request(ctx, key, request)
 	if err != nil {
-		var problem *OperationError
-		if errors.As(err, &problem) && (problem.Code == "installation_revoked" || problem.Code == "server_removed") {
-			current.Status = "removed"
-			if c.Apply != nil {
-				if err := c.Apply(ctx, current, key); err != nil {
-					return err
-				}
-			}
-			c.mu.Lock()
-			c.current = current
-			c.mu.Unlock()
-			if problem.Code == "server_removed" {
-				return nil
-			}
+		if code == "" {
+			return c.handleRegistrationError(ctx, current, key, err)
 		}
 		return err
 	}
-	if d.ID == "" || d.Revision < current.Revision || d.PublicKey != registry.Public(key) && d.Status != "removed" {
+	if d.ID == "" || d.Revision < 1 || (code == "" && d.ID != current.ID) ||
+		(d.ID == current.ID && d.Revision < current.Revision) || (d.Status != "removed" && d.PublicKey != registry.Public(key)) {
 		return fmt.Errorf("invalid_association_response")
 	}
 	if c.Apply == nil {
@@ -243,14 +241,44 @@ func (c *Client) Step(ctx context.Context) error {
 		return nil
 	}
 	ack, err := c.request(ctx, key, registry.Request{Action: "ack", ServerID: d.ID, Revision: d.Revision})
-	if err == nil {
-		c.mu.Lock()
-		c.current = ack
-		c.mu.Unlock()
-		select {
-		case c.publicationWake <- struct{}{}:
-		default:
+	if err != nil {
+		return c.handleRegistrationError(ctx, d, key, err)
+	}
+	if ack.ID != d.ID || ack.Revision < d.Revision || (ack.Status != "removed" && (ack.PublicKey != d.PublicKey || ack.Revision != d.Revision)) {
+		return fmt.Errorf("invalid_association_response")
+	}
+	if ack.Status == "removed" {
+		if err := c.Apply(ctx, ack, key); err != nil {
+			return err
 		}
+	}
+	c.mu.Lock()
+	c.current = ack
+	c.mu.Unlock()
+	select {
+	case c.publicationWake <- struct{}{}:
+	default:
+	}
+	return nil
+}
+
+func (c *Client) handleRegistrationError(ctx context.Context, current registry.Descriptor, key ed25519.PrivateKey, err error) error {
+	var problem *OperationError
+	if !errors.As(err, &problem) || (problem.Code != "installation_revoked" && problem.Code != "server_removed") {
+		return err
+	}
+	if c.Apply == nil {
+		return fmt.Errorf("association_application_unavailable")
+	}
+	current.Status = "removed"
+	if applyErr := c.Apply(ctx, current, key); applyErr != nil {
+		return applyErr
+	}
+	c.mu.Lock()
+	c.current = current
+	c.mu.Unlock()
+	if problem.Code == "server_removed" {
+		return nil
 	}
 	return err
 }

@@ -32,7 +32,8 @@ func (w *World) ConfigureRotation(arenas []maps.Arena, navigator func(core.Grid)
 		if w.Rules.Mode == ModeCTF && a.Teams == nil {
 			return fmt.Errorf("CTF requires team map %q", a.ID)
 		}
-		geometry := core.World{Walls: a.GeometryWalls(), Grid: core.NewGrid(core.Wall{W: a.Width, H: a.Height}, a.GeometryWalls())}
+		walls := a.GeometryWalls()
+		geometry := core.World{Walls: walls, Grid: core.NewGrid(core.Wall{W: a.Width, H: a.Height}, walls)}
 		var nav bots.Navigator
 		if navigator != nil {
 			nav = navigator(geometry.Grid)
@@ -44,6 +45,7 @@ func (w *World) ConfigureRotation(arenas []maps.Arena, navigator func(core.Grid)
 	}
 	w.rotation = prepared
 	w.activateMap(0)
+	w.resetFlags()
 	return nil
 }
 

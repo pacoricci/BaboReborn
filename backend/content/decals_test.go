@@ -71,7 +71,7 @@ func TestDecalCatalogAssetsReferencesAndRemoteValidation(t *testing.T) {
 		t.Fatal(err)
 	}
 	source := fstest.MapFS{"decals/oil/decal.json": {Data: manifest}, "decals/oil/texture.png": {Data: image}}
-	if c.add(source) == nil {
+	if c.addPackages(source) == nil {
 		t.Fatal("duplicate decal accepted")
 	}
 	var fields map[string]any
@@ -85,7 +85,7 @@ func TestDecalCatalogAssetsReferencesAndRemoteValidation(t *testing.T) {
 		t.Fatal(err)
 	}
 	source = fstest.MapFS{"decals/custom/decal.json": {Data: manifest}}
-	if c.add(source) == nil {
+	if c.addPackages(source) == nil {
 		t.Fatal("texture traversal accepted")
 	}
 }

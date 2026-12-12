@@ -27,9 +27,10 @@ export function presentResults(
   match: Match,
   players: readonly RemotePlayer[],
   ownID: number,
+  fireLabel: string,
 ): Results {
-  const names = new Map(players.map((player) => [player.id, player.nickname]));
-  const own = players.find((player) => player.id === ownID);
+  const participants = new Map(players.map((player) => [player.id, player]));
+  const own = participants.get(ownID);
   const intermission = match.phase === 'intermission';
   const teamMatch = match.rules.mode !== 'dm';
   const ordered = teamMatch
@@ -46,14 +47,14 @@ export function presentResults(
         ? `${match.ranking.length} players in the fight`
         : leaders.length > 1
           ? `Tied at ${leaders[0]!.score} points`
-          : `${names.get(leaders[0]!.id) ?? `Player ${leaders[0]!.id}`} wins · ${leaders[0]!.score} points`;
+          : `${participants.get(leaders[0]!.id)?.nickname ?? `Player ${leaders[0]!.id}`} wins · ${leaders[0]!.score} points`;
   const places = new Map<string, number>();
   return {
     intermission,
     summary,
     winner:
       !teamMatch && intermission && leaders.length === 1
-        ? players.find((p) => p.id === leaders[0]!.id)
+        ? participants.get(leaders[0]!.id)
         : undefined,
     teams: teamMatch
       ? (['blue', 'red'] as const).map((team) => ({
@@ -69,17 +70,18 @@ export function presentResults(
         ? 'Next match starts automatically. Choose Play to join.'
         : match.rules.forceRespawn
           ? 'Next match starts automatically. You will respawn when ready.'
-          : 'When the next match starts, left-click in the arena to spawn.',
+          : `When the next match starts, press ${fireLabel} in the arena to spawn.`,
     rows: ordered.map((row, index) => {
       const place = (places.get(row.team) ?? 0) + 1;
       places.set(row.team, place);
+      const player = participants.get(row.id);
       return {
         id: row.id,
         place: teamMatch ? place : index + 1,
         team: row.team,
         own: row.id === ownID,
-        name: `${names.get(row.id) ?? `Player ${row.id}`}${row.id === ownID ? ' (you)' : ''}`,
-        nicknameColors: players.find((p) => p.id === row.id)?.nicknameColors,
+        name: `${player?.nickname ?? `Player ${row.id}`}${row.id === ownID ? ' (you)' : ''}`,
+        nicknameColors: player?.nicknameColors,
         score: row.score,
         kills: row.kills,
         deaths: row.deaths,
@@ -108,6 +110,7 @@ interface MatchScreenState {
   ready: boolean;
   failed: boolean;
   hasSession: boolean;
+  guest: boolean;
   spectator: boolean;
   intermission: boolean;
   joining: boolean;
@@ -146,6 +149,7 @@ export function createMatchScreen(settings: PlayerSettings, invite: string) {
     ready: false,
     failed: false,
     hasSession: false,
+    guest: false,
     spectator: true,
     intermission: false,
     joining: false,
@@ -224,10 +228,18 @@ export function createMatchScreen(settings: PlayerSettings, invite: string) {
         value.match.rules.forceRespawn,
         value.own?.id,
         value.own?.status,
+        state.settings.bindings.fire,
       ]);
       if (key !== resultsKey) {
         resultsKey = key;
-        update({ results: presentResults(value.match, value.players, value.own?.id ?? 0) });
+        update({
+          results: presentResults(
+            value.match,
+            value.players,
+            value.own?.id ?? 0,
+            bindingLabel(state.settings.bindings.fire),
+          ),
+        });
       }
     }
   }

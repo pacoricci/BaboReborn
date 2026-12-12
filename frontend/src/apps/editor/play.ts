@@ -18,12 +18,6 @@ export function startTrial(
   exit: () => void,
   content?: Catalog,
 ): () => void {
-  const sound = new CombatAudio();
-  const settings = readSettings();
-  sound.enabled = settings.sound;
-  sound.volume = settings.volume / 100;
-  const sceneAudio = new SceneAudio(sound);
-  void sound.unlock();
   const trial = createMapTrial(arena, spawn);
   const player: PlayerView = { ...trial.player, primary: 'smg' };
   const view = { player, actors: [] };
@@ -32,10 +26,15 @@ export function startTrial(
   try {
     renderer = new ArenaRenderer(canvas, minimap, arena, view, undefined, engine, content);
   } catch (error) {
-    sound.dispose();
     engine.dispose();
     throw error;
   }
+  const sound = new CombatAudio();
+  const settings = readSettings();
+  sound.enabled = settings.sound;
+  sound.volume = settings.volume / 100;
+  const sceneAudio = new SceneAudio(sound);
+  void sound.unlock();
   const events = new AbortController();
   const options = { signal: events.signal };
   const keys = new Set<string>();

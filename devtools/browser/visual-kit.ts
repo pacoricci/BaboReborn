@@ -1,6 +1,5 @@
 import { startWithContent } from '../../frontend/src/content/runtime';
 import './workshop/style.css';
-import { Color4 } from '@babylonjs/core/Maths/math.color';
 import { CATALOG, entry } from './workshop/catalog';
 import { PreviewStage, defaults } from './workshop/stage';
 import type { PreviewSettings } from './workshop/stage';
@@ -292,18 +291,13 @@ void startWithContent(() => {
     }
   };
   function draw() {
-    stage.render(settings);
     const background = select('background').value === 'light' ? '#c9cdd3ff' : '#20252dff';
-    if (settings.mode === 'model') {
-      stage.renderer.scene.clearColor = Color4.FromHexString(background);
-      stage.renderer.scene.render();
-    }
+    stage.render(settings, background);
     if (comparing && !imageURL && stageB) {
-      stageB.render({ ...settings, id: reference.id, appearance: reference.appearance });
-      if (settings.mode === 'model') {
-        stageB.renderer.scene.clearColor = Color4.FromHexString(background);
-        stageB.renderer.scene.render();
-      }
+      stageB.render(
+        { ...settings, id: reference.id, appearance: reference.appearance },
+        background,
+      );
     }
   }
   el('export').onclick = () => {
@@ -436,7 +430,8 @@ void startWithContent(() => {
   }
   frame = requestAnimationFrame(tick);
   void thumbnails();
-  window.addEventListener('pagehide', () => {
+  window.addEventListener('pagehide', (event) => {
+    if (event.persisted) return;
     alive = false;
     cancelAnimationFrame(frame);
     stage.dispose();

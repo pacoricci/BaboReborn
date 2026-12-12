@@ -4,6 +4,7 @@ package access
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -204,6 +205,12 @@ func (m *Manager) Run(ctx context.Context) {
 		}
 	}
 }
+
+var (
+	ErrCentralUnavailable     = errors.New("central_unavailable")
+	ErrInvalidAccountResponse = errors.New("invalid_account_response")
+)
+
 func (m *Manager) VerifyAccount(ctx context.Context, id string) error {
 	request, err := http.NewRequestWithContext(ctx, "GET", m.config.Central+"/identity/v1/accounts/"+url.PathEscape(id), nil)
 	if err != nil {
@@ -211,15 +218,18 @@ func (m *Manager) VerifyAccount(ctx context.Context, id string) error {
 	}
 	response, err := m.client.Do(request)
 	if err != nil {
-		return fmt.Errorf("central_unavailable")
+		return ErrCentralUnavailable
 	}
 	defer response.Body.Close() //nolint:errcheck // Bounded account lookup.
-	if response.StatusCode != http.StatusOK {
+	if response.StatusCode == http.StatusNotFound {
 		return fmt.Errorf("account_not_found")
+	}
+	if response.StatusCode != http.StatusOK {
+		return ErrCentralUnavailable
 	}
 	var account identity.Account
 	if err = json.NewDecoder(io.LimitReader(response.Body, 4096)).Decode(&account); err != nil || account.ID != id {
-		return fmt.Errorf("invalid_account_response")
+		return ErrInvalidAccountResponse
 	}
 	return nil
 }

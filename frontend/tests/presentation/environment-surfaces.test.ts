@@ -37,7 +37,7 @@ void test('wall surface groups preserve imported triangles and keep coping on up
       configureMesh: (mesh) => {
         const positions = Array.from(mesh.getVerticesData('position')!);
         const indices = Array.from(mesh.getIndices()!);
-        // Includes both the loading primitive and the actual imported wall.
+        assert.ok(!mesh.name.endsWith('-loading'), 'a ready model skips loading geometry');
         assert.ok(mesh instanceof Mesh);
         wallSurface(mesh, wall, materials);
         assert.deepEqual(Array.from(mesh.getVerticesData('position')!), positions);
@@ -100,7 +100,7 @@ void test('rectangular terrain without route metadata has static wear and keeps 
     engine.dispose();
   }
 });
-void test('constructed scenario floors keep geometry but omit outdoor tint and dirt', () => {
+void test('constructed scenario floors tile a single quad without outdoor tint and dirt', () => {
   const engine = new NullEngine();
   for (const theme of ['futuristic', 'cyberpunk', 'medieval'] as const) {
     const scene = new Scene(engine);
@@ -117,6 +117,8 @@ void test('constructed scenario floors keep geometry but omit outdoor tint and d
         24,
       );
       const floor = scene.getMeshByName('floor')!;
+      assert.equal(floor.getTotalVertices(), 4);
+      assert.equal(floor.getTotalIndices(), 6);
       assert.equal(scene.getMeshByName('terrain-wear'), null);
       assert.equal(floor.getVerticesData('color'), null);
       assert.equal(floor.position.x, 8);

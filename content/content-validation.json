@@ -8,6 +8,9 @@
   { "kind": "theme", "patch": { "defaultMaterial": "missing" }, "valid": false },
   { "kind": "theme", "patch": { "floorTile": 0 }, "valid": false },
   { "kind": "theme", "patch": { "outdoorWear": null }, "valid": false },
+  { "kind": "theme", "patch": { "outdoorWear": false, "earth": null }, "valid": false },
+  { "kind": "theme", "patch": { "outdoorWear": false, "earth": "" }, "valid": false },
+  { "kind": "theme", "patch": { "FloorTile": 8 }, "valid": false },
   { "kind": "theme", "patch": { "materials": {} }, "valid": false },
   { "kind": "theme", "patch": { "unknown": true }, "valid": false }
 ]

@@ -48,7 +48,12 @@ export function restoreSnapshot(update: StateUpdate, previous: Snapshot | null):
     flags.some((flag) => {
       if (flag.state !== 'carried') return false;
       const carrier = players.find((p) => p.id === flag.carrierId);
-      return !carrier || carrier.team === 'none' || carrier.team === flag.team;
+      return (
+        !carrier ||
+        carrier.status !== 'alive' ||
+        carrier.team === 'none' ||
+        carrier.team === flag.team
+      );
     })
   )
     throw new Error('State flags disagree with installed rules or teams.');

@@ -3,6 +3,7 @@ package administration
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/rsa"
 	"encoding/json"
@@ -25,6 +26,7 @@ import (
 	"baboreborn/backend/internal/testcontent"
 	"baboreborn/backend/internal/testwire"
 	"baboreborn/backend/maps"
+	"baboreborn/backend/registry"
 	"baboreborn/backend/server/access"
 	"baboreborn/backend/server/hosting"
 	"baboreborn/backend/server/match"
@@ -682,5 +684,35 @@ func TestBanRejectsOversizedReason(t *testing.T) {
 	var count int
 	if err := f.s.DB.QueryRow("SELECT COUNT(*) FROM sanctions").Scan(&count); err != nil || count != 0 {
 		t.Fatal(count, err)
+	}
+	reason := strings.Repeat("🎮", 250)
+	status, data = f.request(t, f.owner, "POST", "/api/v1/admin/sanctions", map[string]any{"target": target, "minutes": 5, "reason": reason})
+	if status != http.StatusOK {
+		t.Fatalf("valid 500-unit reason: %d %s", status, data)
+	}
+}
+
+func TestRevisionIsScopedToPairedRegistration(t *testing.T) {
+	f := setup(t)
+	_, key, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.DB.Exec("UPDATE association SET revision=9"); err != nil {
+		t.Fatal(err)
+	}
+	d := registry.Descriptor{ID: "new-registration", Owner: ownerID, Revision: 2, PublicKey: registry.Public(key)}
+	if err := f.s.ApplyAssociation(f.ctx, d, key); err == nil {
+		t.Fatal("changed registration without a matching pending key")
+	}
+	if _, err := f.s.DB.Exec("UPDATE association SET pending_key=$1", []byte(key)); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.s.ApplyAssociation(f.ctx, d, key); err != nil {
+		t.Fatalf("pairing was blocked by the old registration's revision: %v", err)
+	}
+	d.Revision--
+	if err := f.s.ApplyAssociation(f.ctx, d, key); err == nil {
+		t.Fatal("accepted a stale revision for the same registration")
 	}
 }

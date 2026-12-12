@@ -134,6 +134,63 @@ func TestInitializationFailureIsAtomicAndBackupRequired(t *testing.T) {
 	}
 }
 
+func TestOfflineBackupRequiresExistingDatabase(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	dbPath := filepath.Join(dir, "server.sqlite")
+	backup := filepath.Join(t.TempDir(), "backup.sqlite")
+	if err := BackupLocal(ctx, dir, backup); err == nil {
+		t.Fatal("a missing database produced a backup")
+	}
+	if _, err := os.Stat(dbPath); !os.IsNotExist(err) {
+		t.Fatalf("backup created a database: %v", err)
+	}
+	if err := os.WriteFile(dbPath, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := BackupLocal(ctx, dir, backup); err == nil {
+		t.Fatal("an uninitialized database produced a backup")
+	}
+	if _, err := os.Stat(backup); !os.IsNotExist(err) {
+		t.Fatalf("failed backup published a file: %v", err)
+	}
+	local := openTest(t, dir)
+	seed(t, local)
+	closeTest(t, local)
+	if err := BackupLocal(ctx, dir, backup); err != nil {
+		t.Fatal(err)
+	}
+	if err := RestoreLocal(ctx, t.TempDir(), backup); err != nil {
+		t.Fatalf("offline backup could not be restored: %v", err)
+	}
+}
+
+func TestRestoreRequiresRegistrationColumns(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	current := openTest(t, dir)
+	seed(t, current)
+	closeTest(t, current)
+	damaged := openTest(t, t.TempDir())
+	if _, err := damaged.DB.Exec("ALTER TABLE association DROP COLUMN last_pairing_hash"); err != nil {
+		t.Fatal(err)
+	}
+	backup := filepath.Join(t.TempDir(), "incomplete.sqlite")
+	if err := damaged.Backup(ctx, backup); err != nil {
+		t.Fatal(err)
+	}
+	closeTest(t, damaged)
+	if err := RestoreLocal(ctx, dir, backup); err == nil {
+		t.Fatal("restore accepted a database the registry cannot open")
+	}
+	current = openTest(t, dir)
+	defer closeTest(t, current)
+	var serverID string
+	if err := current.DB.QueryRow("SELECT server_id FROM association").Scan(&serverID); err != nil || serverID != "stable-server" {
+		t.Fatal("failed restore replaced current association", err)
+	}
+}
+
 func TestInitializationRequiresOneCompleteBaseline(t *testing.T) {
 	for name, source := range map[string]fstest.MapFS{
 		"empty source": {},

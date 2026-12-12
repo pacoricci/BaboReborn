@@ -183,6 +183,24 @@ func TestDeleteAccountProtectsServerOwnershipAndTransfers(t *testing.T) {
 	}
 }
 
+func TestDeleteAccountAllowsExpiredTransferInvitation(t *testing.T) {
+	s := testService(t)
+	cookie, recipient := accountCookie(t, s, "recipient")
+	ownerCookie, owner := accountCookie(t, s, "owner")
+	server, _ := management(t, s, ownerCookie, "POST", "/api/v1/manage/servers", map[string]string{"name": "Retained", "region": "EU", "origin": "https://retained.test"})
+	if _, err := s.DB.Exec("UPDATE registered_servers SET transfer_to=$2,transfer_expires_at=$3 WHERE id=$1", server.ID, recipient, s.now()); err != nil {
+		t.Fatal(err)
+	}
+	response := deleteAccountForm(s, cookie, recipient, "delete", s.Origin)
+	if response.Code != http.StatusSeeOther || response.Header().Get("Location") != "/account?notice=account_deleted" {
+		t.Fatal(response.Code, response.Body.String())
+	}
+	d, err := s.readServer(t.Context(), s.DB, server.ID, false)
+	if err != nil || d.Owner != owner || d.TransferTo != "" {
+		t.Fatal("expired invitation was not cleared from the owner's registration", err)
+	}
+}
+
 func TestDeleteAccountRollsBackOnStorageFailure(t *testing.T) {
 	s := testService(t)
 	cookie, account := accountCookie(t, s, "rollback-user")

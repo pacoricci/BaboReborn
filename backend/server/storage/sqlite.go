@@ -23,7 +23,11 @@ type Local struct {
 	Directory string
 }
 
-func OpenLocal(ctx context.Context, directory string) (_ *Local, err error) {
+func OpenLocal(ctx context.Context, directory string) (*Local, error) {
+	return openLocal(ctx, directory, true)
+}
+
+func openLocal(ctx context.Context, directory string, initialize bool) (_ *Local, err error) {
 	lease, err := persistence.Acquire(directory)
 	if err != nil {
 		return nil, err
@@ -34,7 +38,11 @@ func OpenLocal(ctx context.Context, directory string) (_ *Local, err error) {
 		}
 	}()
 	path := filepath.Join(directory, "server.sqlite")
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0600)
+	flags := os.O_RDWR
+	if initialize {
+		flags |= os.O_CREATE
+	}
+	f, err := os.OpenFile(path, flags, 0600)
 	if err != nil {
 		return nil, err
 	}
@@ -57,6 +65,12 @@ func OpenLocal(ctx context.Context, directory string) (_ *Local, err error) {
 		return nil, err
 	}
 	local := &Local{DB: db, lease: lease, Directory: directory}
+	if !initialize {
+		if err = persistence.ValidateSchema(ctx, db); err != nil {
+			return nil, err
+		}
+		return local, nil
+	}
 	source, err := fs.Sub(migrations, "migrations/sqlite")
 	if err != nil {
 		return nil, err
@@ -71,6 +85,16 @@ func OpenLocal(ctx context.Context, directory string) (_ *Local, err error) {
 }
 func (l *Local) Close() error { return errors.Join(l.DB.Close(), l.lease.Close()) }
 
+// BackupLocal requires an existing initialized database, even if the directory is empty.
+func BackupLocal(ctx context.Context, directory, destination string) (err error) {
+	local, err := openLocal(ctx, directory, false)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, local.Close()) }()
+	return local.Backup(ctx, destination)
+}
+
 // Backup refuses existing destinations and publishes only a complete snapshot.
 func (l *Local) Backup(ctx context.Context, destination string) (err error) {
 	temporary, err := os.CreateTemp(filepath.Dir(destination), ".sqlite-backup-*")
@@ -78,14 +102,14 @@ func (l *Local) Backup(ctx context.Context, destination string) (err error) {
 		return err
 	}
 	name := temporary.Name()
-	if err = temporary.Close(); err != nil {
-		return err
-	}
 	defer func() {
 		if e := os.Remove(name); e != nil && !os.IsNotExist(e) {
 			err = errors.Join(err, e)
 		}
 	}()
+	if err = temporary.Close(); err != nil {
+		return err
+	}
 	// VACUUM INTO requires an empty destination; SQLite handles the consistent copy.
 	if _, err = l.DB.ExecContext(ctx, "VACUUM INTO '"+strings.ReplaceAll(name, "'", "''")+"'"); err != nil {
 		return err
@@ -142,7 +166,7 @@ func RestoreLocal(ctx context.Context, directory, source string) (err error) {
 	}
 	// Integrity alone does not establish that the file belongs to this application.
 	for _, query := range []string{
-		"SELECT server_id,owner_id,private_key,pending_key,revision,descriptor FROM association LIMIT 0",
+		"SELECT singleton,central,private_key,pending_key,pairing_code,last_pairing_hash,server_id,owner_id,revision,descriptor,removed FROM association LIMIT 0",
 		"SELECT id,configuration,actor,reason,created_at,updated_at FROM rooms LIMIT 0",
 		"SELECT account_id,role,actor,reason,created_at,updated_at FROM roles LIMIT 0",
 		"SELECT id,identity_kind,identity_id,actor,reason,created_at,expires_at,revoked_at,revoked_by,revocation_reason FROM sanctions LIMIT 0",

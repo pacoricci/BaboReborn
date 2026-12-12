@@ -51,6 +51,8 @@ void test('pointer input survives renderer cancellation and chorded button trans
     assert.equal(emit(win, 'contextmenu', 2, 2).defaultPrevented, true);
     assert.equal(emit(win, 'auxclick', 1, 0).defaultPrevented, true);
     assert.equal(emit(canvas, 'pointerdown', 0, 1).defaultPrevented, true);
+    assert.equal(controls.pointerKnown, true, 'the first click can aim without a prior move');
+    assert.deepEqual(controls.pointer, { x: 100, y: 100 });
     assert.equal(respawns, 1);
     emit(win, 'pointerup', 0, 0);
     dead = false;

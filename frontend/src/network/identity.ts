@@ -105,9 +105,6 @@ export async function authentication(): Promise<{ proof: string } | { guest: str
   }
   return { proof: credential!.proof };
 }
-export async function maintainProof(): Promise<void> {
-  await authentication();
-}
 export async function serverAPI<T>(
   path: string,
   method = 'GET',

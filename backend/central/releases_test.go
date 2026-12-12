@@ -75,6 +75,7 @@ func TestReleaseAdviceSeparatesVersionContractsAndFreshness(t *testing.T) {
 		}
 	}
 	s.observeRelease(d.ID, d.PublicKey, d.Origin, nil, now)
+	s.observeRelease(d.ID, d.PublicKey, d.Origin, &probe, now.Add(-time.Second))
 	if got := s.serverRelease(d); got.Status != "unknown" || got.CheckedAt != nil {
 		t.Fatal("failed verification", got)
 	}

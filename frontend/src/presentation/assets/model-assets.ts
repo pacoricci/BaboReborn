@@ -169,21 +169,7 @@ export class ModelAssets {
     }
     // Clones still share geometry, but allow skin changes, UV remapping and fractional visibility.
     const clone = definition.clone || !!options.material;
-    const fallback = clone
-      ? this.fallback.clone(`${kind}-loading`, anchor)
-      : this.fallback.createInstance(`${kind}-loading`);
-    fallback.parent = anchor;
-    fallback.scaling.copyFromFloats(...definition.fallbackSize);
-    if (definition.fallbackOffset) fallback.position.copyFromFloats(...definition.fallbackOffset);
-    fallback.setEnabled(true);
-    fallback.isPickable = false;
-    if (root.material) fallback.material = root.material;
-    options.configureMesh?.(fallback);
-    root.meshes = [fallback];
-    const apply = () => {
-      if (root.isDisposed()) return;
-      const templates = this.templates.get(kind);
-      if (!templates) return;
+    const attach = (templates: Template[]) => {
       const meshes: AbstractMesh[] = [];
       for (const { mesh, part, origin, pivot } of templates) {
         const owner = root.parts.get(part) ?? anchor;
@@ -203,16 +189,36 @@ export class ModelAssets {
         meshes.push(instance);
         root.partMeshes.get(part)?.push(instance);
       }
+      for (const previous of root.meshes) previous.dispose();
       root.meshes = meshes;
-      fallback.dispose();
       options.onReady?.(root);
     };
-    if (this.templates.has(kind)) apply();
-    else if (this.status[`${kind}.glb`] !== 'failed') {
+    const templates = this.templates.get(kind);
+    if (templates) {
+      attach(templates);
+      return root;
+    }
+    const fallback = clone
+      ? this.fallback.clone(`${kind}-loading`, anchor)
+      : this.fallback.createInstance(`${kind}-loading`);
+    fallback.parent = anchor;
+    fallback.scaling.copyFromFloats(...definition.fallbackSize);
+    if (definition.fallbackOffset) fallback.position.copyFromFloats(...definition.fallbackOffset);
+    fallback.setEnabled(true);
+    fallback.isPickable = false;
+    if (root.material) fallback.material = root.material;
+    options.configureMesh?.(fallback);
+    root.meshes = [fallback];
+    if (this.status[`${kind}.glb`] !== 'failed') {
       const listeners = this.pending.get(kind) ?? new Set<() => void>();
+      const apply = () => {
+        root.onDisposeObservable.remove(onDispose);
+        const loaded = this.templates.get(kind);
+        if (loaded && !root.isDisposed()) attach(loaded);
+      };
+      const onDispose = root.onDisposeObservable.addOnce(() => listeners.delete(apply));
       listeners.add(apply);
       this.pending.set(kind, listeners);
-      root.onDisposeObservable.addOnce(() => listeners.delete(apply));
     }
     return root;
   }

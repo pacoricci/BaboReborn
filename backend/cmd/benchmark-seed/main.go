@@ -31,7 +31,7 @@ func run() (err error) {
 	central := flag.String("central", "http://127.0.0.1:18090", "Central origin serving benchmark content")
 	flag.Parse()
 	if *clients < 1 || *clients > 16 || *directory == "" || *count < 1 || *count > 8 {
-		return fmt.Errorf("data directory and 1..8 rooms required")
+		return fmt.Errorf("data directory, 1..8 rooms and 1..16 clients per room required")
 	}
 	ctx := context.Background()
 	local, err := storage.OpenLocal(ctx, *directory)
@@ -43,8 +43,13 @@ func run() (err error) {
 			err = e
 		}
 	}()
+	tx, err := local.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback() //nolint:errcheck // Commit owns success.
 	var existing int
-	if err = local.DB.QueryRow("SELECT COUNT(*) FROM rooms").Scan(&existing); err != nil {
+	if err = tx.QueryRow("SELECT COUNT(*) FROM rooms").Scan(&existing); err != nil {
 		return err
 	}
 	if existing != 0 {
@@ -59,7 +64,7 @@ func run() (err error) {
 	if err != nil {
 		return err
 	}
-	if _, err = local.DB.Exec("INSERT INTO association(singleton,central,private_key,server_id,owner_id,revision,descriptor) VALUES(1,$5,$1,$2,$3,1,$4)", []byte(key), descriptor.ID, descriptor.Owner, string(raw), *central); err != nil {
+	if _, err = tx.Exec("INSERT INTO association(singleton,central,private_key,server_id,owner_id,revision,descriptor) VALUES(1,$1,$2,$3,$4,1,$5)", *central, []byte(key), descriptor.ID, descriptor.Owner, string(raw)); err != nil {
 		return err
 	}
 	ids := []string{}
@@ -70,10 +75,13 @@ func run() (err error) {
 		if err != nil {
 			return err
 		}
-		if _, err = local.DB.Exec("INSERT INTO rooms VALUES($1,$2,'benchmark-fixture','explicit measurement fixture',$3,$3)", id, string(data), time.Now().Unix()); err != nil {
+		if _, err = tx.Exec("INSERT INTO rooms VALUES($1,$2,'benchmark-fixture','explicit measurement fixture',$3,$3)", id, string(data), time.Now().Unix()); err != nil {
 			return err
 		}
 		ids = append(ids, id)
+	}
+	if err = tx.Commit(); err != nil {
+		return err
 	}
 	return json.NewEncoder(os.Stdout).Encode(ids)
 }

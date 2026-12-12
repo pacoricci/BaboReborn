@@ -2,7 +2,7 @@ import { createQuery, createMutation, isCancelledError } from '@tanstack/solid-q
 import type { QueryClient } from '@tanstack/solid-query';
 import { createComputed, createSignal, on, onCleanup } from 'solid-js';
 import { createStore } from 'solid-js/store';
-import { roomRulesChanged, validateRoom } from './rules';
+import { MAX_ROTATION_MAPS, roomRulesChanged, validateRoom } from './rules';
 import type { ManagementContext } from './application';
 import type { RoomConfig, ServerIdentity, Restriction } from '../../contracts/server';
 import { managesRooms, moderates, REFRESH_INTERVAL_MS } from './application';
@@ -181,7 +181,7 @@ export function createStaff(rooms: ManagementContext, ports: StaffPorts, client:
             mode: 'dm' as const,
             capacity: 16,
             bots: 0,
-            rotation: maps.map((map) => map.id),
+            rotation: maps.slice(0, MAX_ROTATION_MAPS).map((map) => map.id),
             scoreLimit: 50,
             timeLimitMinutes: 30,
             respawnSeconds: 5,

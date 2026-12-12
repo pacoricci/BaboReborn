@@ -154,3 +154,39 @@ func TestAuditDatesKeepPermanentAndUnrelatedDetails(t *testing.T) {
 		t.Fatal(string(actual), err)
 	}
 }
+
+func TestPersonalActiveSanctionsMatchAdmission(t *testing.T) {
+	f := setup(t)
+	now := time.Now().Truncate(time.Second)
+	f.s.Now = func() time.Time { return now }
+	for _, row := range []struct {
+		id, target       string
+		expires, revoked any
+	}{
+		{"active", playerID, now.Unix() + 1, nil},
+		{"expired", playerID, now.Unix(), nil},
+		{"revoked", playerID, nil, now.Unix()},
+		{"before-transfer", ownerID, nil, nil},
+	} {
+		if _, err := f.s.DB.Exec("INSERT INTO sanctions(id,identity_kind,identity_id,actor,reason,created_at,expires_at,revoked_at) VALUES($1,'account',$2,$3,'test',0,$4,$5)", row.id, row.target, "account:"+ownerID, row.expires, row.revoked); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct {
+		account string
+		want    []string
+	}{{playerID, []string{"active"}}, {ownerID, []string{}}} {
+		status, data := f.request(t, f.login(t, tc.account), "GET", "/api/v1/me/sanctions?active=1", nil)
+		var result struct{ Active []Sanction }
+		if err := json.Unmarshal(data, &result); err != nil || status != 200 || result.Active == nil {
+			t.Fatalf("account %s: status %d, result %s", tc.account, status, data)
+		}
+		got := make([]string, len(result.Active))
+		for i, row := range result.Active {
+			got[i] = row.ID
+		}
+		if !reflect.DeepEqual(got, tc.want) {
+			t.Fatalf("effective sanctions = %v, want %v", got, tc.want)
+		}
+	}
+}

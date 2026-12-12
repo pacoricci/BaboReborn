@@ -27,7 +27,8 @@ func validNonceRequest(input registry.NonceRequest) bool {
 
 func (s *Service) nonceAssociation(ctx context.Context, db serverReader, key string, input registry.NonceRequest, lock bool) (string, string, error) {
 	if input.Purpose == "claim" {
-		query := `SELECT p.server_id,p.claimed_key,p.nonce_key,p.expires_at,d.transfer_to
+		query := `SELECT p.server_id,p.claimed_key,p.nonce_key,p.expires_at,
+			d.transfer_to IS NOT NULL AND (d.transfer_accepted OR d.transfer_expires_at IS NULL OR d.transfer_expires_at>$2)
 			FROM pairing_codes p JOIN registered_servers d ON d.id=p.server_id
 			WHERE p.credential_hash=$1`
 		if lock {
@@ -35,8 +36,8 @@ func (s *Service) nonceAssociation(ctx context.Context, db serverReader, key str
 		}
 		var serverID, claimed, pending string
 		var expires time.Time
-		var transfer sql.NullString
-		err := db.QueryRowContext(ctx, query, identity.Hash(input.Code)).Scan(&serverID, &claimed, &pending, &expires, &transfer)
+		var transfer bool
+		err := db.QueryRowContext(ctx, query, identity.Hash(input.Code), s.now()).Scan(&serverID, &claimed, &pending, &expires, &transfer)
 		if errors.Is(err, sql.ErrNoRows) {
 			return "", "invalid_pairing_code", nil
 		}
@@ -46,7 +47,7 @@ func (s *Service) nonceAssociation(ctx context.Context, db serverReader, key str
 		if claimed != "" && claimed != key || pending != "" && pending != key || claimed == "" && !expires.After(s.now()) {
 			return "", "invalid_pairing_code", nil
 		}
-		if transfer.Valid && transfer.String != "" {
+		if transfer {
 			return "", "transfer_pending", nil
 		}
 		return serverID, "", nil

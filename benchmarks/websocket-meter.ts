@@ -35,7 +35,7 @@ export class WebSocketMeter {
       const header = length === 126 ? 4 : length === 127 ? 10 : 2;
       if (this.buffer.length < header) return;
       if (length === 126) length = this.buffer.readUInt16BE(2);
-      if (length === 127) {
+      else if (length === 127) {
         const wide = this.buffer.readBigUInt64BE(2);
         assert.ok(wide <= BigInt(2 << 20), 'Frame exceeds delivery budget');
         length = Number(wide);

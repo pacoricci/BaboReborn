@@ -83,6 +83,7 @@ void test('probe clock excludes server residence and exposes asymmetric latency 
   const clock = new AuthorityClock();
   assert.equal(clock.time(0).upper, Infinity);
   // Client->server 20 ms, server residence 100 ms, server->client 80 ms, offset 1000 ms.
+  clock.sentProbe(10);
   clock.observe(10, 210, 1030, 1130);
   assert.equal(clock.rtt, 100);
   assert.equal(clock.time(210).now, 1180);
@@ -92,6 +93,7 @@ void test('probe clock excludes server residence and exposes asymmetric latency 
     offsetHighMs: 1020,
     clockSampleAtMs: 210,
   });
+  clock.sentProbe(210);
   clock.observe(210, 200, 1200, 1201); // Invalid sample cannot rewrite the clock.
   assert.equal(clock.rtt, 100);
   assert.equal(clock.time(30211).upper, Infinity);
@@ -100,6 +102,17 @@ void test('probe clock excludes server residence and exposes asymmetric latency 
     offsetHighMs: null,
     clockSampleAtMs: null,
   });
+});
+
+void test('a delayed probe survives the next heartbeat and can update the clock only once', () => {
+  const clock = new AuthorityClock();
+  clock.sentProbe(10);
+  clock.sentProbe(1010);
+  assert.equal(clock.observe(10, 1210, 700, 700), 1200);
+  assert.equal(clock.rtt, 1200);
+  assert.equal(clock.observe(10, 1310, 700, 700), undefined);
+  assert.equal(clock.observe(42, 1320, 700, 700), undefined);
+  assert.equal(clock.rtt, 1200);
 });
 
 void test('late or unknown authority time suppresses visuals but preserves required event processing', () => {

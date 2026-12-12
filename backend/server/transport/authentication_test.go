@@ -96,7 +96,7 @@ func TestAuthenticationPrecedesSnapshotsAndRenewsSameSession(t *testing.T) {
 	}
 	select {
 	case err = <-closed:
-		if websocket.CloseStatus(err) != CloseRejected {
+		if websocket.CloseStatus(err) != CloseRejected || !strings.Contains(err.Error(), "session_changed") {
 			t.Fatal("identity switch not rejected", err)
 		}
 	case <-ctx.Done():

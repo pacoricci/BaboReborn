@@ -14,7 +14,10 @@ test('measure real browser frame time during a 16-participant battle', async ({ 
       request((now) => {
         const start = performance.now();
         callback(now);
-        window.replicationFrames.push({ at: now, callbackMs: performance.now() - start });
+        const callbackMs = performance.now() - start;
+        const previous = window.replicationFrames.at(-1);
+        if (previous?.at === now) previous.callbackMs += callbackMs;
+        else window.replicationFrames.push({ at: now, callbackMs });
       });
   });
   await page.goto('/auth/login?return=/account');
@@ -51,13 +54,17 @@ test('measure real browser frame time during a 16-participant battle', async ({ 
   });
   await page.waitForTimeout(10000);
   const frames = await page.evaluate(() => window.replicationFrames);
+  const renderer = await page.locator('#game').evaluate((canvas) => {
+    const gl = canvas.getContext('webgl2') ?? canvas.getContext('webgl');
+    const info = gl.getExtension('WEBGL_debug_renderer_info');
+    return gl.getParameter(info?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER);
+  });
   const downloaded = page.waitForEvent('download');
   await page.keyboard.press('F8');
   const diagnostics = JSON.parse(await readFile(await (await downloaded).path(), 'utf8'));
   expect(diagnostics.connected).toBe(true);
   expect(diagnostics.authority.players).toHaveLength(16);
   expect(errors).toEqual([]);
-  expect(frames.length).toBeGreaterThan(100);
   await writeFile(
     process.env.REPLICATION_BROWSER_REPORT,
     JSON.stringify(
@@ -71,8 +78,8 @@ test('measure real browser frame time during a 16-participant battle', async ({ 
           measuredSeconds: 10,
           bots: 15,
           clients: 1,
-          viewport: { width: 800, height: 600 },
-          renderer: 'Chromium WebGL / SwiftShader',
+          viewport: page.viewportSize(),
+          renderer,
           input: 'stationary spectator, 15 authoritative bots',
         },
       },
@@ -80,4 +87,5 @@ test('measure real browser frame time during a 16-participant battle', async ({ 
       2,
     ) + '\n',
   );
+  expect(frames.length).toBeGreaterThan(100);
 });

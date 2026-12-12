@@ -442,14 +442,19 @@ func TestTwoClientsReceiveAuthoritativeTurretPose(t *testing.T) {
 	defer cancel()
 	world := match.MustNew([]byte(`{"name":"Turret wire","schema":1,"theme":"classic","id":"synthetic","author":"Tests","width":12,"height":12,"walls":[],"spawns":[{"x":4,"y":4},{"x":4,"y":6}]}`))
 	owner, target := world.Add(), world.Add()
+	if err := world.Select(owner, "smg", "minibot"); err != nil {
+		t.Fatal(err)
+	}
 	world.Spawn(owner)
 	world.Spawn(target)
 	owner.State.X = 4
 	owner.State.Y = 4
 	target.State.X = 4
 	target.State.Y = 6
-	world.Projectiles = append(world.Projectiles, &match.Projectile{ID: 1, Kind: "minibot", Owner: owner.ID, Born: 0, Expires: 600,
-		Flight: core.Flight{Position: core.Vec3{X: 5, Y: 4, Z: .15}}, Turret: &match.TurretPresentation{}})
+	if err := world.Submit(owner, []match.Command{{Seq: 1, Life: owner.Life, Input: core.Input{Aim: core.Vec2{X: 10, Y: 4}, Secondary: true}}}); err != nil {
+		t.Fatal(err)
+	}
+	world.Step()
 	s := New(world, 4, nil)
 	go s.Run(ctx)
 	h := httptest.NewServer(s.Handler(ctx))

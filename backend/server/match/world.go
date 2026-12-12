@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 
 	"baboreborn/backend/core"
 	"baboreborn/backend/gameconfig"
@@ -47,6 +48,7 @@ type Player struct {
 	Kills          int
 	Deaths         int
 	queue          []Command
+	queueHead      int
 	accepted       int
 	lastInput      int
 	lastSeen       int
@@ -57,7 +59,7 @@ type Player struct {
 func (p *Player) IsBot() bool { return p.bot != nil }
 
 // PendingInputs is read only by the world owner for bounded diagnostic traces.
-func (p *Player) PendingInputs() int { return len(p.queue) }
+func (p *Player) PendingInputs() int { return len(p.queue) - p.queueHead }
 
 type World struct {
 	// TimeMS is supplied by the room owner from its monotonic delivery clock.
@@ -123,12 +125,17 @@ func MustNew(data []byte) *World {
 	return w
 }
 func (w *World) Add() *Player {
+	p := w.addPlayer()
+	w.activity("connected", p, nil, "")
+	return p
+}
+
+func (w *World) addPlayer() *Player {
 	w.nextID++
 	p := &Player{Team: TeamNone, Nickname: fmt.Sprintf("Player %d", w.nextID), Appearance: DefaultAppearance(), NextAppearance: DefaultAppearance(), NextPrimary: "smg", NextSecondary: "knives", ID: w.nextID, Status: "spectator", State: core.NewPlayer(w.Arena.Spawns[0], math.Pi/2), Seed: uint32(7291 + w.nextID), lastSeen: w.Tick}
 	p.Appearance.Template = w.defaultSkin
 	p.NextAppearance.Template = w.defaultSkin
 	w.Players = append(w.Players, p)
-	w.activity("connected", p, nil, "")
 	return p
 }
 func (w *World) Remove(id int) {
@@ -149,7 +156,12 @@ func (w *World) Find(id int) *Player {
 	}
 	return nil
 }
-func (w *World) Release(p *Player) { p.queue = p.queue[:0]; p.Ack = p.accepted; p.lastInput = w.Tick }
+func (w *World) Release(p *Player) {
+	clear(p.queue[p.queueHead:])
+	p.queue, p.queueHead = p.queue[:0], 0
+	p.Ack = p.accepted
+	p.lastInput = w.Tick
+}
 func (w *World) Spawn(p *Player) bool {
 	if w.Match.Phase != "playing" || p.Status == "alive" || p.Status == "dead" && w.Tick-p.Died < w.Rules.RespawnTicks {
 		return false
@@ -209,8 +221,12 @@ func (w *World) Submit(p *Player, commands []Command) error {
 		last = c.Seq
 		fresh++
 	}
-	if len(p.queue)+fresh > maxQueue {
+	if p.PendingInputs()+fresh > maxQueue {
 		return ErrInputBacklog
+	}
+	if p.queueHead > 0 && len(p.queue)+fresh > cap(p.queue) {
+		p.queue = slices.Delete(p.queue, 0, p.queueHead)
+		p.queueHead = 0
 	}
 	for _, c := range commands {
 		if c.Seq <= p.accepted {
@@ -256,9 +272,13 @@ func (w *World) Step() {
 		}
 		input := core.Input{Aim: core.Vec2{X: p.State.X + math.Cos(p.State.Angle)*2, Y: p.State.Y + math.Sin(p.State.Angle)*2}}
 		var view *ShotView
-		if len(p.queue) > 0 {
-			c := p.queue[0]
-			p.queue = p.queue[1:]
+		if p.PendingInputs() > 0 {
+			c := p.queue[p.queueHead]
+			p.queue[p.queueHead] = Command{}
+			p.queueHead++
+			if p.queueHead == len(p.queue) {
+				p.queue, p.queueHead = p.queue[:0], 0
+			}
 			if c.Life == p.Life {
 				input = c.Input
 				view = c.View

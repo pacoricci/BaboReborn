@@ -4,6 +4,8 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
+	"database/sql"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -15,13 +17,14 @@ import (
 
 	"baboreborn/backend/central/storage"
 	"baboreborn/backend/identity"
+	"baboreborn/backend/registry"
 )
 
 func testService(t *testing.T) *Service {
 	t.Helper()
 	dsn := os.Getenv("BABOREBORN_TEST_POSTGRES")
 	if dsn == "" {
-		t.Skip("run test:postgres")
+		t.Skip("run make test-postgres for the isolated PostgreSQL gate")
 	}
 	if !strings.Contains(dsn, "/baboreborn_identity_test?") {
 		t.Fatal("isolated database required")
@@ -49,6 +52,47 @@ func testService(t *testing.T) *Service {
 	now := time.Now().UTC().Truncate(time.Second)
 	s := &Service{DB: db.DB, Signer: signer, Keys: jose.JSONWebKeySet{Keys: []jose.JSONWebKey{signer.Public}}, Origin: signer.Issuer, Now: func() time.Time { return now }}
 	return s
+}
+
+func TestStorageOutageKeepsSessionsAndRegistrationsRetryable(t *testing.T) {
+	db, err := sql.Open("pgx", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s := &Service{DB: db, Origin: "https://central.test"}
+	for _, path := range []string{"/identity/v1/access", "/api/v1/manage/servers", "/auth/logout", "/auth/revoke-all", "/auth/delete-account"} {
+		status, body := portalRequest(t, s, "existing-session", "POST", path, nil)
+		if status != http.StatusServiceUnavailable || !strings.Contains(string(body), "storage_unavailable") {
+			t.Errorf("%s returned %d %s", path, status, body)
+		}
+	}
+	for _, action := range []string{"claim", "heartbeat", "ack"} {
+		_, err := s.registryOperation(t.Context(), "key", registry.Request{Action: action})
+		if err == nil || errors.Is(err, sql.ErrNoRows) {
+			t.Fatal(action, err)
+		}
+		if code, retry := registryProblem(err); !retry || code != "registry_unavailable" {
+			t.Errorf("%s returned %s, retry=%v", action, code, retry)
+		}
+	}
+	status, _ := portalRequest(t, s, signedOutMarker, "GET", "/api/v1/account", nil)
+	if status != http.StatusOK {
+		t.Fatal("checking a signed-out browser used storage", status)
+	}
+}
+
+func TestManagementActionRoutesOnlyAcceptPost(t *testing.T) {
+	s := &Service{}
+	for _, method := range []string{http.MethodGet, http.MethodPatch, http.MethodDelete} {
+		response := httptest.NewRecorder()
+		s.Handler().ServeHTTP(response, httptest.NewRequest(method, "/api/v1/manage/servers/one/transfer", nil))
+		if response.Code != http.StatusMethodNotAllowed || response.Header().Get("Allow") != http.MethodPost {
+			t.Errorf("%s returned %d, Allow=%q", method, response.Code, response.Header().Get("Allow"))
+		}
+	}
 }
 func TestAccountFormsRetainOriginAndRejectOpaqueRequests(t *testing.T) {
 	s := testService(t)

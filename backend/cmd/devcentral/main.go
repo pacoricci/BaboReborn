@@ -51,8 +51,8 @@ func run() (err error) {
 	contentDir := flag.String("content-dir", "", "Additional central maps, skins and themes")
 	fileOrigin := flag.String("content-origin", "", "Public CDN origin for immutable content; empty serves directly")
 	flag.Parse()
-	if *offset < 0 || *offset > 47441 {
-		return fmt.Errorf("port-offset must be 0..47441")
+	if *offset < 0 || *offset > 47442 {
+		return fmt.Errorf("port-offset must be 0..47442")
 	}
 	if *serverHost != "127.0.0.1" && *serverHost != "localhost" {
 		return fmt.Errorf("server-host must be loopback")

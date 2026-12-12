@@ -50,7 +50,6 @@ export class ProfileStage {
     );
     const { scene, camera } = this.renderer;
     scene.clearColor = new Color4(0, 0, 0, 0);
-    scene.getMeshByName('floor')?.setEnabled(false);
     scene.shadowsEnabled = false;
     camera.unfreezeProjectionMatrix();
     camera.minZ = 0.05;

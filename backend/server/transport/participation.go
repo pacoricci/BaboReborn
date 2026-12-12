@@ -1,6 +1,7 @@
 package transport
 
 import (
+	"errors"
 	"strings"
 
 	"baboreborn/backend/server/match"
@@ -26,18 +27,24 @@ func (r *roomRuntime) retain(p *peer) {
 	if !p.identity.registered() {
 		return
 	}
-	if player := r.s.world.Find(p.id); player != nil {
-		if r.retained == nil {
-			r.retained = make(map[string]match.Standing)
-		}
-		r.retained[p.identity.Subject] = match.Standing{Team: player.Team, Score: player.Score, Kills: player.Kills, Deaths: player.Deaths}
+	player := r.s.world.Find(p.id)
+	if player == nil {
+		return
 	}
+	saved := match.Standing{Team: player.Team, Score: player.Score, Kills: player.Kills, Deaths: player.Deaths}
+	if saved == (match.Standing{Team: match.TeamNone}) {
+		return
+	}
+	if r.retained == nil {
+		r.retained = make(map[string]match.Standing)
+	}
+	r.retained[p.identity.Subject] = saved
 }
 
-func (r *roomRuntime) register(p *peer) bool {
+func (r *roomRuntime) register(p *peer) error {
 	r.clearPreviousRound()
 	if !p.identity.Expires.IsZero() && !p.identity.Expires.After(r.now()) {
-		return false
+		return errors.New(ReasonAuthenticationExpired)
 	}
 	var previous *peer
 	if p.identity.registered() {
@@ -49,7 +56,7 @@ func (r *roomRuntime) register(p *peer) bool {
 		}
 	}
 	if previous == nil && len(r.s.world.Players) >= r.s.capacity {
-		return false
+		return errServerFull
 	}
 	if previous != nil {
 		r.remove(previous, CloseRemoved, ReasonGameSessionReplaced)
@@ -64,5 +71,5 @@ func (r *roomRuntime) register(p *peer) bool {
 	p.id = player.ID
 	r.peers[p.id] = p
 	r.s.humans.Add(1)
-	return true
+	return nil
 }

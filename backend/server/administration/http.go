@@ -223,6 +223,11 @@ func (s *Service) read(w http.ResponseWriter, r *http.Request, who transport.Ide
 	case r.URL.Path == "/api/v1/admin/sanctions" || r.URL.Path == "/api/v1/me/sanctions":
 		query := "SELECT id,identity_kind,identity_id,actor,reason,created_at,expires_at,revoked_at,revoked_by FROM sanctions"
 		args := []any{}
+		activeOnly := r.URL.Path == "/api/v1/me/sanctions" && r.URL.Query().Get("active") == "1"
+		if activeOnly && current == "owner" {
+			identity.JSON(w, http.StatusOK, map[string]any{"active": []Sanction{}})
+			return
+		}
 		if r.URL.Path == "/api/v1/me/sanctions" {
 			kind, id, err := splitSubject(who.Subject)
 			if err != nil {
@@ -231,6 +236,10 @@ func (s *Service) read(w http.ResponseWriter, r *http.Request, who transport.Ide
 			}
 			query += " WHERE identity_kind=$1 AND identity_id=$2"
 			args = []any{kind, id}
+			if activeOnly {
+				query += " AND " + activeSanction
+				args = append(args, s.now().Unix())
+			}
 		}
 		rows, err := s.DB.QueryContext(r.Context(), query+" ORDER BY created_at DESC LIMIT 500", args...)
 		if err != nil {
@@ -252,6 +261,10 @@ func (s *Service) read(w http.ResponseWriter, r *http.Request, who transport.Ide
 		}
 		if finishRows(rows, err) != nil {
 			identity.Error(w, http.StatusServiceUnavailable, "storage_unavailable")
+			return
+		}
+		if activeOnly {
+			identity.JSON(w, http.StatusOK, map[string]any{"active": result})
 			return
 		}
 		identity.JSON(w, http.StatusOK, result)
@@ -306,8 +319,12 @@ func (s *Service) read(w http.ResponseWriter, r *http.Request, who transport.Ide
 		}
 		var raw string
 		err := s.DB.QueryRowContext(r.Context(), "SELECT configuration FROM rooms WHERE id=$1", strings.TrimPrefix(r.URL.Path, "/api/v1/admin/rooms/")).Scan(&raw)
-		if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
 			identity.Error(w, http.StatusNotFound, "room_not_found")
+			return
+		}
+		if err != nil {
+			identity.Error(w, http.StatusServiceUnavailable, errStorageRead.Error())
 			return
 		}
 		identity.JSON(w, http.StatusOK, json.RawMessage(raw))

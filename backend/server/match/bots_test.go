@@ -34,7 +34,13 @@ func TestBotPerceptionFiltersWallsRangeAndSpectators(t *testing.T) {
 	w := MustNew(data)
 	brain := &recordingBrain{input: core.Input{Aim: core.Vec2{X: 4, Y: 3}}}
 	p := addTestBot(t, w, brain)
+	if event := w.Activities[len(w.Activities)-1]; event.Kind != "connected" || event.Actor.Nickname != p.Nickname {
+		t.Fatal("connection activity did not identify the bot", event)
+	}
 	w.Spawn(p)
+	if !w.skinIDs[p.Appearance.Template] {
+		t.Fatal("bot spawned with a skin missing from the catalog", p.Appearance.Template)
+	}
 	visible, hidden, far, spectator := w.Add(), w.Add(), w.Add(), w.Add()
 	for _, q := range []*Player{visible, hidden, far} {
 		w.Spawn(q)

@@ -3,6 +3,7 @@ package identity
 import (
 	"crypto/rand"
 	"crypto/rsa"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -70,6 +71,9 @@ func TestProofBoundariesAndRotation(t *testing.T) {
 	if !fresh.ExpiresAt.Equal(now.Add(time.Minute)) {
 		t.Fatal("proof exceeded session expiration")
 	}
+	if _, err := signer.Issue("account", "server-a", "session", now.Add(100*time.Millisecond), now.Add(900*time.Millisecond)); err == nil {
+		t.Fatal("issued a proof whose encoded expiry was already past")
+	}
 }
 func TestKeyFilesPreservePublishedKeys(t *testing.T) {
 	dir := t.TempDir()
@@ -83,7 +87,36 @@ func TestKeyFilesPreservePublishedKeys(t *testing.T) {
 	if err != nil || len(keys.Keys) != 2 {
 		t.Fatalf("keys %v %v", keys, err)
 	}
-	if err := GenerateKey(filepath.Join(dir, "three.pem"), public, "two"); err == nil {
+	third := filepath.Join(dir, "three.pem")
+	if err := GenerateKey(third, public, "two"); err == nil {
 		t.Fatal("reused key ID")
+	}
+	if _, err := os.Stat(third); !os.IsNotExist(err) {
+		t.Fatalf("unexpected private key after failed rotation: %v", err)
+	}
+}
+
+func TestKeyGenerationRejectsSharedDestination(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "signing.pem")
+	if err := GenerateKey(path, path, "initial"); err == nil {
+		t.Fatal("public key set replaced its own private key")
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("key generation left a partial file: %v", err)
+	}
+}
+
+func TestKeyGenerationCanRetryAfterPublicationFails(t *testing.T) {
+	dir := t.TempDir()
+	private := filepath.Join(dir, "signing.pem")
+	public := filepath.Join(dir, "public", "keys.json")
+	if err := GenerateKey(private, public, "initial"); err == nil {
+		t.Fatal("published into a missing directory")
+	}
+	if err := os.Mkdir(filepath.Dir(public), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := GenerateKey(private, public, "initial"); err != nil {
+		t.Fatalf("retry after fixing the destination: %v", err)
 	}
 }

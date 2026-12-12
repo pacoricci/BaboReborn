@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"image/png"
 	"io"
@@ -115,15 +116,13 @@ func decode(data []byte, target any) error {
 			}
 		}
 	}
-	d := json.NewDecoder(bytes.NewReader(data))
-	d.DisallowUnknownFields()
-	if err := d.Decode(target); err != nil {
-		return err
+	if raw, ok := fields["earth"]; ok {
+		var file string
+		if err := json.Unmarshal(raw, &file); err != nil || file == "" {
+			return fmt.Errorf("earth must be an image path when supplied")
+		}
 	}
-	if d.Decode(new(any)) != io.EOF {
-		return fmt.Errorf("expected one JSON object")
-	}
-	return nil
+	return jsonv2.Unmarshal(data, target, jsonv2.RejectUnknownMembers(true))
 }
 func (m Metadata) validate() error {
 	if m.Schema != ManifestSchemaVersion || !identifier.MatchString(m.ID) {
@@ -140,9 +139,7 @@ func (m Metadata) validate() error {
 // Load takes immutable snapshots of validated bytes; only these bytes can be served.
 func Load(bundled fs.FS, external string) (*Catalog, error) {
 	c := &Catalog{Schema: SchemaVersion, Decals: []Decal{}, DefaultSkin: "geometric", DefaultTheme: "classic", files: map[string][]byte{}}
-	if err := c.add(bundled); err != nil {
-		return nil, err
-	}
+	sources := []fs.FS{bundled}
 	if external != "" {
 		if err := filepath.WalkDir(external, func(p string, d fs.DirEntry, err error) error {
 			if err != nil {
@@ -155,12 +152,21 @@ func Load(bundled fs.FS, external string) (*Catalog, error) {
 		}); err != nil {
 			return nil, err
 		}
-		if err := c.add(os.DirFS(external)); err != nil {
+		sources = append(sources, os.DirFS(external))
+	}
+	for _, source := range sources {
+		if err := c.addPackages(source); err != nil {
 			return nil, err
 		}
 	}
-	if err := c.validateMaps(); err != nil {
-		return nil, err
+	// A map may reference a package from either source.
+	for _, source := range sources {
+		if err := c.addMaps(source); err != nil {
+			return nil, err
+		}
+	}
+	if len(c.Maps) == 0 {
+		return nil, fmt.Errorf("central catalog requires maps")
 	}
 	sort.Slice(c.Maps, func(i, j int) bool { return c.Maps[i].ID < c.Maps[j].ID })
 	sort.Slice(c.Skins, func(i, j int) bool { return c.Skins[i].ID < c.Skins[j].ID })
@@ -178,7 +184,7 @@ func Load(bundled fs.FS, external string) (*Catalog, error) {
 	return c, nil
 }
 func digest(b []byte) string { h := sha256.Sum256(b); return hex.EncodeToString(h[:]) }
-func (c *Catalog) add(source fs.FS) error {
+func (c *Catalog) addPackages(source fs.FS) error {
 	for _, kind := range []string{"skins", "themes", "decals"} {
 		entries, err := fs.ReadDir(source, kind)
 		if os.IsNotExist(err) {
@@ -342,7 +348,7 @@ func (c *Catalog) add(source fs.FS) error {
 			}
 		}
 	}
-	return c.addMaps(source)
+	return nil
 }
 func (t Theme) Validate() error {
 	if err := t.validate(); err != nil {

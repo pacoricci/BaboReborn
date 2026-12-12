@@ -36,17 +36,21 @@ function deferred<T>() {
   });
   return { promise, resolve };
 }
-async function fixture(ports: Partial<StaffPorts> = {}, role = 'owner') {
+async function fixture(
+  ports: Partial<StaffPorts> = {},
+  role = 'owner',
+  maps = [
+    { id: 'yard', name: 'The Yard', ctf: false },
+    { id: 'flags', name: 'Flags', ctf: true },
+  ],
+) {
   let data: ManagementData = {
     identity: { subject: 'account:owner', role, expired: false, central: '' },
     directory: {
       schema: 1,
       maxRooms: 8,
       rooms: [],
-      maps: [
-        { id: 'yard', name: 'The Yard', ctf: false },
-        { id: 'flags', name: 'Flags', ctf: true },
-      ],
+      maps,
     },
   };
   const calls: unknown[] = [];
@@ -118,6 +122,22 @@ void test('room rules distinguish a harmless rename and enforce valid capacity a
   assert.ok(validateRoom({ ...config, capacity: NaN }));
   assert.ok(validateRoom({ ...config, rotation: Array.from({ length: 17 }, () => 'yard') }));
   assert.equal(validateRoom(config), null);
+});
+void test('new rooms start with a valid rotation even when the catalog holds more than 16 maps', async () => {
+  const maps = Array.from({ length: 17 }, (_, i) => ({
+    id: `map-${i}`,
+    name: `Map ${i}`,
+    ctf: false,
+  }));
+  const { app } = await fixture({}, 'owner', maps);
+  await app.edit();
+  const draft = app.state.editor!.config;
+  assert.deepEqual(
+    draft.rotation,
+    maps.slice(0, 16).map((map) => map.id),
+  );
+  assert.equal(validateRoom(draft), null);
+  app.dispose();
 });
 void test('renaming a room sends only metadata without restart confirmation or an operation', async () => {
   const { app, calls } = await fixture();

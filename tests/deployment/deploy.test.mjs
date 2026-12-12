@@ -39,13 +39,14 @@ candidate=0
 [ "$1" = --project-directory ] && candidate=1
 # Candidate validation supplies global Compose flags before the subcommand.
 while [ "$1" != config ] && [ "$1" != ps ] && [ "$1" != cp ] && [ "$1" != up ] && [ "$1" != run ] && [ "$1" != stop ] && [ "$1" != exec ]; do shift; done
-for last; do :; done
 case "$1" in
   config) [ "$FAKE_INVALID_CONFIG" = 1 ] && [ "$candidate" = 1 ] && exit 1; printf '%s\\n' $FAKE_SERVICES ;;
-  ps) [ "$FAKE_PS_FAILURE" = 1 ] && exit 1
-    selected=$FAKE_RUNNING
-    case " $* " in *" --all "*) selected=$FAKE_EXISTING ;; esac
-    case " $selected " in *" $last "*) echo "id-$last" ;; esac ;;
+  ps)
+    [ "$FAKE_PS_FAILURE" = 1 ] && exit 1
+    for service in $FAKE_EXISTING; do
+      case " $FAKE_RUNNING " in *" $service "*) state=running ;; *) state=exited ;; esac
+      echo "$service:$state"
+    done ;;
   cp) echo "copy of $2" > "$3" ;;
   exec)
     case " $* " in
@@ -56,7 +57,11 @@ case "$1" in
         printf '%s' "$FAKE_DRAIN_STATUS" ;;
     esac ;;
   run) [ "$FAKE_BACKUP_FAILURE" = 1 ] && exit 1 ;;
-  up) [ "$(sed -n 's/^CENTRAL_IMAGE=//p' .env)" = "$FAKE_BROKEN_IMAGE" ] && exit 1 ;;
+  stop) [ "$FAKE_ROLLBACK_STOP_FAILURE" = 1 ] && [ "$*" = 'stop central' ] && exit 1 ;;
+  up)
+    [ -z "$FAKE_BROKEN_IMAGE" ] && exit 0
+    [ "\${CENTRAL_IMAGE:-$(sed -n 's/^CENTRAL_IMAGE=//p' .env)}" = "$FAKE_BROKEN_IMAGE" ] && exit 1
+    [ "\${SERVER_IMAGE:-$(sed -n 's/^SERVER_IMAGE=//p' .env)}" = "$FAKE_BROKEN_IMAGE" ] && exit 1 ;;
 esac
 exit 0
 `;
@@ -69,6 +74,7 @@ done
 file="$FAKE_HTTP_ROOT/\${url#https://}"
 [ -f "$file" ] || exit 22
 if [ -n "$out" ]; then cp "$file" "$out"; else cat "$file"; fi
+if [ "$out" = /dev/null ]; then printf '%s' "$FAKE_HEALTH_STATUS"; fi
 `;
 
 function fixture(
@@ -134,6 +140,7 @@ function fixture(
     FAKE_EXISTING: existing,
     FAKE_BROKEN_IMAGE: '',
     FAKE_INVALID_CONFIG: '',
+    FAKE_HEALTH_STATUS: '204',
     FAKE_BACKUP_FAILURE: '',
     FAKE_DRAIN_STATUS: '204',
     FAKE_DRAIN_FAILURE: '',
@@ -198,6 +205,17 @@ test('restores the previous release when the new one fails to start', (t) => {
   assert.match(f.read('.deploy/history'), / rolled-back\n$/);
 });
 
+test('inherited image variables cannot override the release digests in .env', (t) => {
+  const f = fixture(t);
+  const result = f.run({
+    CENTRAL_IMAGE: 'stale',
+    SERVER_IMAGE: 'stale',
+    FAKE_BROKEN_IMAGE: 'stale',
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(f.read('.deploy/history'), / deployed\n$/);
+});
+
 test('restores the previous release when the public health check fails', (t) => {
   const f = fixture(t);
   rmSync(join(f.http, 'portal.example.org/healthz'));
@@ -209,6 +227,26 @@ test('restores the previous release when the public health check fails', (t) => 
     `SERVER_IMAGE=${OLD.server}`,
   ]);
   assert.match(f.read('.deploy/history'), / rolled-back\n$/);
+});
+
+test('a public redirect does not verify a central deployment', (t) => {
+  const f = fixture(t);
+  const result = f.run({ FAKE_HEALTH_STATUS: '302' });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /healthz did not become healthy/);
+  assert.match(f.read('.deploy/history'), / rolled-back\n$/);
+});
+
+test('a failed rollback preserves the previous configuration for recovery', (t) => {
+  const f = fixture(t);
+  const result = f.run({ FAKE_BROKEN_IMAGE: NEW.central, FAKE_ROLLBACK_STOP_FAILURE: '1' });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /Rollback failed/);
+  assert.equal(f.calls().filter((call) => call.startsWith('compose up')).length, 1);
+  const stage = readdirSync(join(f.install, '.deploy')).find((name) => name.startsWith('stage.'));
+  assert.ok(stage);
+  assert.match(f.read(`.deploy/${stage}/previous/.env`), new RegExp(OLD.central));
+  assert.match(f.read('.deploy/history'), / failed\n$/);
 });
 
 test('verifies an unchanged release without taking another backup', (t) => {
@@ -342,7 +380,7 @@ test('a failed first deployment restores configuration and leaves services stopp
   assert.equal(f.read('compose.yaml'), 'old\n');
   assert.match(f.read('.env'), new RegExp(OLD.central));
   assert.equal(f.calls().filter((call) => call.startsWith('compose up')).length, 1);
-  assert.ok(f.calls().includes('compose stop'));
+  assert.ok(f.calls().includes('compose stop postgres'));
   assert.match(f.read('.deploy/history'), / failed\n$/);
 });
 
@@ -361,7 +399,7 @@ test('a failed deployment leaves previously stopped services stopped', (t) => {
   const result = f.run({ FAKE_BROKEN_IMAGE: NEW.central });
   assert.notEqual(result.status, 0);
   assert.equal(f.calls().filter((call) => call.startsWith('compose up')).length, 1);
-  assert.ok(f.calls().includes('compose stop'));
+  assert.ok(f.calls().includes('compose stop postgres'));
   assert.match(f.read('.deploy/history'), / failed\n$/);
 });
 
@@ -440,6 +478,32 @@ test('a follower defers when Docker cannot report whether the server is running'
   assert.match(result.stderr, /could not determine whether the server is running/);
   assert.ok(!f.calls().some((call) => /^compose (stop|up|exec|run|cp)/.test(call)));
   assert.equal(imageLines(f.read('.env'))[1], `SERVER_IMAGE=${OLD.server}`);
+});
+
+test('a manual deployment aborts when Docker cannot inspect service state', (t) => {
+  const f = fixture(t);
+  const result = f.run({ FAKE_PS_FAILURE: '1' });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /could not inspect existing services/i);
+  assert.ok(!f.calls().some((call) => /^compose (stop|up|run|cp)/.test(call)));
+  assert.equal(f.read('compose.yaml'), 'old\n');
+  assert.match(f.read('.deploy/history'), / aborted\n$/);
+});
+
+test('rollback preserves a running local database when both applications were stopped', (t) => {
+  const f = fixture(t, { running: 'postgres', existing: 'central postgres server' });
+  const result = f.run({ FAKE_BROKEN_IMAGE: NEW.central });
+  assert.notEqual(result.status, 0);
+  assert.ok(!f.calls().includes('compose stop'));
+  assert.ok(!f.calls().includes('compose stop postgres'));
+  assert.match(
+    f
+      .calls()
+      .filter((call) => call.startsWith('compose up'))
+      .at(-1),
+    / postgres$/,
+  );
+  assert.match(f.read('.deploy/history'), / rolled-back\n$/);
 });
 
 test('a failed follower backup reopens admission after restoring the previous release', (t) => {

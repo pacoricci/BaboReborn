@@ -1,4 +1,5 @@
 import { startWithContent } from '../../content/runtime';
+import { Engine } from '@babylonjs/core/Engines/engine';
 // Practice application: local pause, reset, scoring and timing are scenario policies.
 // Input clearing can be reused; pausing an online match cannot.
 import './style.css';
@@ -120,6 +121,8 @@ void startWithContent(() => {
     previous = { ...world.player };
     accumulator = 0;
     samples.length = 0;
+    simulationTick = 0;
+    inputApplications.length = 0;
     droppedSeconds = 0;
     activeFrames = 0;
     input.aim = { x: world.player.x, y: world.player.y + 2 };
@@ -147,6 +150,7 @@ void startWithContent(() => {
   window.addEventListener('keydown', (event) => {
     if (event.code === 'Escape') {
       event.preventDefault();
+      if (event.repeat) return;
       if (playing) pause();
       else if (started) play();
       return;
@@ -304,7 +308,7 @@ void startWithContent(() => {
       prototype: '0.1.0',
       build: import.meta.env.DEV ? 'development' : 'production',
       referenceRevision: '20acde0',
-      renderer: 'Babylon.js 9.25.0 / WebGL2',
+      renderer: `Babylon.js ${Engine.Version} / WebGL${renderer.engine.webGLVersion}`,
       viewport: { width: innerWidth, height: innerHeight, devicePixelRatio },
       conditions: {
         clients: 1,

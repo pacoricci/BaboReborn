@@ -7,11 +7,16 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
+import { basename } from 'node:path';
 import { gzipSync } from 'node:zlib';
 const target = new URL('../../backend/web/dist/', import.meta.url);
 rmSync(target, { recursive: true, force: true });
 mkdirSync(target, { recursive: true });
-cpSync(new URL('../../dist/', import.meta.url), target, { recursive: true });
+// The manifest resolves the registry entry below and has no runtime consumers.
+cpSync(new URL('../../dist/', import.meta.url), target, {
+  recursive: true,
+  filter: (path) => basename(path) !== '.vite',
+});
 
 const portal = new URL('../../backend/web/portal/', import.meta.url);
 rmSync(portal, { recursive: true, force: true });

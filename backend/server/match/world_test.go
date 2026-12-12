@@ -134,6 +134,20 @@ func TestInputTimeoutDiscardsQueuedFire(t *testing.T) {
 		t.Fatal("timeout did not clear backlog")
 	}
 }
+
+func TestPendingInputsStayInOrderWhenRefillingABacklog(t *testing.T) {
+	w, p, _ := alivePair()
+	for range maxQueue {
+		command(t, w, p, core.Input{})
+	}
+	for seq := 1; seq <= maxQueue*3; seq++ {
+		w.Step()
+		if p.Ack != seq || p.PendingInputs() != maxQueue-1 {
+			t.Fatalf("refill reordered or lost inputs: seq=%d ack=%d pending=%d", seq, p.Ack, p.PendingInputs())
+		}
+		command(t, w, p, core.Input{})
+	}
+}
 func TestDamageImmunityCadenceDeath(t *testing.T) {
 	w, a, b := alivePair()
 	a.State.Cooldown = 0

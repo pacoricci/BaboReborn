@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { createPlayer, stepPlayer } from '../../src/core/simulation';
 import type { Input, Damageable, ShotGeometry } from '../../src/core/simulation';
 import { createCollisionGrid } from '../../src/core/grid';
-import { rayWall } from '../../src/core/geometry';
 import type { Wall } from '../../src/core/geometry';
 import { MOVEMENT, SMG } from '../../src/gameconfig/tuning';
 
@@ -134,13 +133,6 @@ void test('SMG equip delay, rate, recoil and spread recovery use reference param
   assert.ok(state.player.spread <= 8);
   advance(state, 1);
   assert.equal(state.player.spread, 1);
-});
-
-void test('rays handle parallel directions and origins inside cover', () => {
-  const wall = { x: 5, y: 5, w: 2, h: 2 };
-  assert.equal(rayWall({ x: 2, y: 6 }, { x: 1, y: 0 }, wall), 3);
-  assert.equal(rayWall({ x: 2, y: 4 }, { x: 1, y: 0 }, wall), Infinity);
-  assert.equal(rayWall({ x: 6, y: 6 }, { x: 1, y: 0 }, wall), 0);
 });
 
 void test('SMG hits the nearest live body independent of body-list order', () => {

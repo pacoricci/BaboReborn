@@ -63,8 +63,20 @@ func (s *Service) session(r *http.Request) (session, error) {
 	if err != nil {
 		return result, err
 	}
+	if cookie.Value == signedOutMarker {
+		return result, sql.ErrNoRows
+	}
 	err = s.DB.QueryRowContext(r.Context(), "SELECT id,account_id,expires_at FROM sessions WHERE credential_hash=$1 AND revoked_at IS NULL AND expires_at>$2", identity.Hash(cookie.Value), s.now()).Scan(&result.ID, &result.Account, &result.Expires)
 	return result, err
+}
+func (s *Service) requireSession(w http.ResponseWriter, r *http.Request, unauthorized string) (session, bool) {
+	current, err := s.session(r)
+	if errors.Is(err, sql.ErrNoRows) || errors.Is(err, http.ErrNoCookie) {
+		identity.Error(w, http.StatusUnauthorized, unauthorized)
+	} else if err != nil {
+		identity.Error(w, http.StatusServiceUnavailable, "storage_unavailable")
+	}
+	return current, err == nil
 }
 func (s *Service) Handler() http.Handler {
 	mux := http.NewServeMux()
@@ -184,9 +196,8 @@ func (s *Service) revoke(w http.ResponseWriter, r *http.Request, all bool) {
 		identity.Error(w, http.StatusForbidden, "origin_refused")
 		return
 	}
-	current, err := s.session(r)
-	if err != nil {
-		identity.Error(w, http.StatusUnauthorized, "login_required")
+	current, ok := s.requireSession(w, r, "login_required")
+	if !ok {
 		return
 	}
 	query := "UPDATE sessions SET revoked_at=$1 WHERE id=$2"
@@ -195,7 +206,7 @@ func (s *Service) revoke(w http.ResponseWriter, r *http.Request, all bool) {
 		query = "UPDATE sessions SET revoked_at=$1 WHERE account_id=$2"
 		target = current.Account
 	}
-	if _, err = s.DB.ExecContext(r.Context(), query, s.now(), target); err != nil {
+	if _, err := s.DB.ExecContext(r.Context(), query, s.now(), target); err != nil {
 		identity.Error(w, http.StatusServiceUnavailable, "storage_unavailable")
 		return
 	}

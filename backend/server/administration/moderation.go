@@ -2,9 +2,12 @@ package administration
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf16"
 
 	"baboreborn/backend/identity"
 	"baboreborn/backend/server/transport"
@@ -61,7 +64,7 @@ func (s *Service) lower(ctx context.Context, actorRole, target string) error {
 }
 func (s *Service) ban(ctx context.Context, actor, actorRole, target string, minutes int, why string) (err error) {
 	why = strings.TrimSpace(why)
-	if len(why) > 500 {
+	if len(utf16.Encode([]rune(why))) > 500 {
 		return fmt.Errorf("reason_too_long")
 	}
 	if err = s.lower(ctx, actorRole, target); err != nil {
@@ -105,8 +108,11 @@ func (s *Service) revokeSanction(ctx context.Context, actor, actorRole, id strin
 	var expires *int64
 	var revoked *int64
 	err = s.DB.QueryRowContext(ctx, "SELECT identity_kind,identity_id,actor,expires_at,revoked_at FROM sanctions WHERE id=$1", id).Scan(&kind, &target, &author, &expires, &revoked)
-	if err != nil {
+	if errors.Is(err, sql.ErrNoRows) {
 		return fmt.Errorf("sanction_not_found")
+	}
+	if err != nil {
+		return errStorageRead
 	}
 	if err = s.lower(ctx, actorRole, kind+":"+target); err != nil {
 		return err

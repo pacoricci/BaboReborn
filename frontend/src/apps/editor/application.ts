@@ -54,7 +54,7 @@ interface EditorState {
 /** Owns the document and async commands; views never create a history or trial on mount. */
 export class EditorApplication {
   private history = new EditorHistory(newMap());
-  private installedHistory: EditorHistory | undefined;
+  private installedDocument: { history: EditorHistory; saved: string } | undefined;
   private saved = JSON.stringify(this.history.current);
   private state: EditorState;
   private readonly listeners = new Set<(state: EditorState) => void>();
@@ -127,6 +127,10 @@ export class EditorApplication {
         !fit && this.state.selectedDecal !== null && map.decals?.[this.state.selectedDecal]
           ? this.state.selectedDecal
           : null,
+      cursor: {
+        x: Math.min(this.state.cursor.x, map.width - 1),
+        y: Math.min(this.state.cursor.y, map.height - 1),
+      },
       report: inspectMap(map),
       canUndo: this.history.canUndo,
       canRedo: this.history.canRedo,
@@ -381,7 +385,8 @@ export class EditorApplication {
   preview(theme: Theme | undefined): void {
     this.finishStroke();
     this.invalidate();
-    if (theme && !this.installedHistory) this.installedHistory = this.history;
+    if (theme && !this.installedDocument)
+      this.installedDocument = { history: this.history, saved: this.saved };
     const content = theme
       ? {
           ...this.installed,
@@ -398,9 +403,10 @@ export class EditorApplication {
           return wall;
         }),
       });
-    else if (this.installedHistory) {
-      this.history = this.installedHistory;
-      this.installedHistory = undefined;
+    else if (this.installedDocument) {
+      this.history = this.installedDocument.history;
+      this.saved = this.installedDocument.saved;
+      this.installedDocument = undefined;
     }
     this.publish({ content, map: this.history.current });
     this.sync(true);
@@ -440,7 +446,11 @@ export class EditorApplication {
     }
   }
   dirty(): boolean {
-    return JSON.stringify(this.history.current) !== this.saved;
+    return (
+      JSON.stringify(this.history.current) !== this.saved ||
+      (!!this.installedDocument &&
+        JSON.stringify(this.installedDocument.history.current) !== this.installedDocument.saved)
+    );
   }
   async test(): Promise<void> {
     this.finishStroke();

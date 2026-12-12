@@ -1,6 +1,7 @@
 import { createSignal, For, Index, onCleanup, onMount, Show } from 'solid-js';
 import { currentContent, loadMap } from '../../content/runtime';
 import { themeByID } from '../../content/types';
+import { MAX_ROTATION_MAPS } from './rules';
 import type { ManagedRoomDirectory } from '../../contracts/server';
 
 // Draw the actual arena geometry, using the same orientation and colors as the editor.
@@ -123,7 +124,7 @@ export function MapRotation(props: {
           aria-pressed={panel() === 'rotation'}
           onClick={() => setPanel('rotation')}
         >
-          Rotation ({props.rotation.length}/16)
+          Rotation ({props.rotation.length}/{MAX_ROTATION_MAPS})
         </button>
       </nav>
       <div class="map-picker-layout" data-panel={panel()}>
@@ -141,9 +142,9 @@ export function MapRotation(props: {
                     class="map-card"
                     classList={{ selected: positions().length > 0 }}
                     aria-label={`Add ${map.name}`}
-                    disabled={props.rotation.length >= 16}
+                    disabled={props.rotation.length >= MAX_ROTATION_MAPS}
                     onClick={() => {
-                      if (props.disabled || props.rotation.length >= 16) return;
+                      if (props.disabled || props.rotation.length >= MAX_ROTATION_MAPS) return;
                       props.change([...props.rotation, map.id]);
                       setAnnouncement(`${map.name} added at position ${props.rotation.length}.`);
                     }}
@@ -161,10 +162,13 @@ export function MapRotation(props: {
         </section>
         <section class="rotation-editor" aria-label="Selected rotation">
           <h3>
-            Rotation <small>{props.rotation.length}/16</small>
+            Rotation{' '}
+            <small>
+              {props.rotation.length}/{MAX_ROTATION_MAPS}
+            </small>
           </h3>
           <p class="muted">Drag to reorder, or use the arrow buttons.</p>
-          <Show when={props.rotation.length >= 16}>
+          <Show when={props.rotation.length >= MAX_ROTATION_MAPS}>
             <p class="notice">Rotation full. Remove a map to add another.</p>
           </Show>
           <Show when={!props.rotation.length}>

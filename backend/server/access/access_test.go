@@ -89,3 +89,26 @@ func TestCORSRequiresExactPortalWithoutCookies(t *testing.T) {
 		}
 	}
 }
+
+func TestAccountLookupDistinguishesMissingAccountFromCentralFailure(t *testing.T) {
+	for _, tc := range []struct {
+		status int
+		want   string
+	}{
+		{http.StatusNotFound, "account_not_found"},
+		{http.StatusServiceUnavailable, "central_unavailable"},
+		{http.StatusOK, "invalid_account_response"},
+	} {
+		t.Run(tc.want, func(t *testing.T) {
+			central := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(tc.status) }))
+			defer central.Close()
+			manager, err := New(Config{Central: central.URL, Origin: central.URL, Development: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := manager.VerifyAccount(context.Background(), strings.Repeat("a", 32)); err == nil || err.Error() != tc.want {
+				t.Fatalf("got %v, want %s", err, tc.want)
+			}
+		})
+	}
+}

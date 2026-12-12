@@ -61,6 +61,7 @@ export class OnlineSession {
     this.minimapReveals.snapshot(message, now, authorityNow, this.welcome.tickHz);
     if (!beforePhase)
       this.activityFeed.receive(this.welcome.activities, message.match.round, now, authorityNow);
+    else this.activityFeed.sync(now, authorityNow);
     // Playout stays behind received samples even at high RTT. Backdating this
     // buffer would target unavailable future samples and turn motion into steps.
     this.interpolation.push(message, now);
