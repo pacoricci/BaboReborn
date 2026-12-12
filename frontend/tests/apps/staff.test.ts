@@ -124,7 +124,7 @@ void test('room rules distinguish a harmless rename and enforce valid capacity a
   assert.ok(validateRoom({ ...config, rotation: Array.from({ length: 17 }, () => 'yard') }));
   assert.equal(validateRoom(config), null);
 });
-void test('new rooms start with a valid rotation even when the catalog holds more than 16 maps', async () => {
+void test('new rooms start with one playable map and space to build a rotation', async () => {
   const maps = Array.from({ length: 17 }, (_, i) => ({
     id: `map-${i}`,
     name: `Map ${i}`,
@@ -133,10 +133,7 @@ void test('new rooms start with a valid rotation even when the catalog holds mor
   const { app } = await fixture({}, 'owner', maps);
   await app.edit();
   const draft = app.state.editor!.config;
-  assert.deepEqual(
-    draft.rotation,
-    maps.slice(0, 16).map((map) => map.id),
-  );
+  assert.deepEqual(draft.rotation, ['map-0']);
   assert.equal(validateRoom(draft), null);
   app.dispose();
 });

@@ -259,6 +259,142 @@ test('desktop room editor keeps drafts, renames a live match and limits pending 
   await expect(renamed).toHaveCount(0, { timeout: 20000 });
 });
 
+test('map previews use the arena art and only explicit picks change the saved order', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const errors = [];
+  const models = new Set();
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('request', (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path.endsWith('.glb')) models.add(path);
+  });
+  await login(page);
+  await server(page).getByRole('link', { name: 'Manage rooms and access' }).click();
+  await page.getByRole('button', { name: 'Create room', exact: true }).click();
+  const editor = page.getByRole('dialog');
+  const button = (name) => editor.getByRole('button', { name, exact: true });
+  const rotation = editor.getByRole('region', { name: 'Selected rotation' });
+  const positions = rotation.getByRole('listitem');
+  const name = 'Map selection test';
+  await editor.getByLabel('Name', { exact: true }).fill(name);
+  await button('Edit maps').click();
+  await expect(positions).toHaveCount(1);
+  await button('Preview Broadside').click();
+  const preview = editor.getByRole('img', { name: 'Overhead view of Broadside' });
+  await expect(preview).toHaveAttribute('width', '1024');
+  await expect(preview).toHaveAttribute('height', '512');
+  // A plan, an empty frame and a fully textured arena have very different color counts.
+  expect(
+    await preview.evaluate((canvas) => {
+      const context = canvas.getContext('2d');
+      const pixels = context.getImageData(0, 0, canvas.width, canvas.height);
+      const colors = new Set();
+      for (let i = 0; i < pixels.data.length; i += 4 * 101)
+        colors.add(pixels.data[i] * 256 + pixels.data[i + 1]);
+      return colors.size;
+    }),
+  ).toBeGreaterThan(100);
+  expect([...models]).toEqual(['/assets/kit/models/wall.glb']);
+  await expect(positions).toHaveCount(1);
+  await button('Add to rotation').click();
+  await button('Add Cryo Lab to rotation').click();
+  await button('Add again').click();
+  await expect(positions).toHaveCount(4);
+  await button('Remove Cryo Lab from rotation').click();
+  await expect(positions).toHaveCount(3);
+  const search = editor.getByRole('searchbox', { name: 'Search maps' });
+  await search.fill('IRIS');
+  await expect(editor.locator('.map-choice')).toHaveCount(1);
+  await expect(editor.getByRole('img', { name: 'Overhead view of Iris' })).toHaveAttribute(
+    'width',
+    '1024',
+  );
+  await button('Add Iris to rotation').click();
+  await expect(editor.getByText('Loading map…')).toHaveCount(0);
+  await page.screenshot({ path: 'output/playwright/management-map-rotation.png' });
+  await button('Move Iris up').click();
+  await expect(editor.locator('#rotation-position-2')).toBeFocused();
+  await page.keyboard.press('Alt+ArrowUp');
+  await expect(editor.locator('#rotation-position-1')).toBeFocused();
+  await editor.locator('#rotation-position-1').dragTo(positions.first());
+  await expect(positions.first()).toContainText('Iris');
+  await button('Remove Bastion').click();
+  await button('Done').click();
+  await expect(button('Edit maps')).toBeFocused();
+  const summary = editor.getByRole('region', { name: 'Map rotation' });
+  await expect(summary).toContainText('Iris → Broadside → Cryo Lab');
+  await button('Edit maps').click();
+  await button('Fill').click();
+  await expect(positions).toHaveCount(16);
+  await button('Preview The Yard').click();
+  await expect(button('Rotation full')).toBeDisabled();
+  await button('Remove Bastion from rotation').click();
+  await button('Add The Yard to rotation').click();
+  await expect(positions.last()).toContainText('The Yard');
+  await page.keyboard.press('Escape');
+  await expect(summary).toContainText('Iris → Broadside → Cryo Lab');
+  await expect(editor.getByLabel('Name', { exact: true })).toHaveValue(name);
+  await button('Save room').click();
+  const row = page.locator('#managed-rooms tbody tr').filter({ hasText: name });
+  await row.getByRole('button', { name: 'Configure', exact: true }).click();
+  await expect(summary).toContainText('Iris → Broadside → Cryo Lab');
+  await button('Cancel').click();
+  await row.getByRole('button', { name: 'Close room', exact: true }).click();
+  await button('Confirm').click();
+  await expect(row).toHaveCount(0, { timeout: 20000 });
+  expect(errors).toEqual([]);
+});
+
+test('mobile map picking keeps the actions in place and works without WebGL', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => {
+    const getContext = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (type, ...args) {
+      return type.includes('webgl') ? null : getContext.call(this, type, ...args);
+    };
+  });
+  await page.route('**/api/v1/admin/rooms', async (route) => {
+    const response = await route.fetch();
+    const directory = await response.json();
+    directory.maps[0].ctf = false;
+    await route.fulfill({ response, json: directory });
+  });
+  await login(page);
+  await server(page).getByRole('link', { name: 'Manage rooms and access' }).click();
+  await page.getByRole('button', { name: 'Create room', exact: true }).click();
+  const editor = page.getByRole('dialog');
+  const button = (name) => editor.getByRole('button', { name, exact: true });
+  await editor.getByRole('combobox', { name: 'Mode', exact: true }).selectOption('ctf');
+  await button('Edit maps').click();
+  const done = button('Done');
+  await expect(done).toBeDisabled();
+  await expect(button('Preview Bastion')).toHaveCount(0);
+  await button('Preview Neon Divide').click();
+  await expect(editor.getByText('Layout only')).toBeVisible();
+  await expect(editor.getByRole('img', { name: 'Overhead view of Neon Divide' })).toBeInViewport();
+  await button('Only this map').click();
+  await expect(done).toBeEnabled();
+  const baseline = await done.boundingBox();
+  await button('Add Iris to rotation').click();
+  await button('Rotation 2/16').click();
+  await button('Move Iris up').click();
+  await expect(editor.locator('#rotation-position-0')).toContainText('Iris');
+  await button('Clear').click();
+  await expect(done).toBeDisabled();
+  expect((await done.boundingBox()).y).toBe(baseline.y);
+  await button('Maps').click();
+  await editor.getByRole('searchbox').fill('missing map');
+  await expect(editor.getByText('No matching maps.')).toBeVisible();
+  await editor.getByRole('searchbox').fill('night');
+  await button('Add Night Freight to rotation').click();
+  await expect(done).toBeInViewport();
+  expect(await editor.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await done.click();
+  await expect(editor.getByRole('region', { name: 'Map rotation' })).toContainText('Night Freight');
+});
+
 test('offline registry writes fail visibly and are never replayed on reconnect', async ({
   page,
   context,

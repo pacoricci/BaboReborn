@@ -60,6 +60,7 @@ export class ModelAssets {
     base: string,
     readonly status: Status = {},
     load: Loader = (kind) => LoadAssetContainerAsync(`${base}${kind}.glb`, scene),
+    kinds: readonly string[] = MODEL_NAMES,
   ) {
     this.weaponTextures = new WeaponTextures(scene, this.status);
     this.fallback = MeshBuilder.CreateBox('model-loading-template', { size: 1 }, scene);
@@ -67,7 +68,7 @@ export class ModelAssets {
     const material = new StandardMaterial('model-loading-metal', scene);
     material.diffuseColor = new Color3(0.12, 0.15, 0.17);
     this.fallback.material = material;
-    this.ready = Promise.all(MODEL_NAMES.map((kind) => this.load(kind, load))).then(() => {});
+    this.ready = Promise.all(kinds.map((kind) => this.load(kind, load))).then(() => {});
     scene.onDisposeObservable.add(() => {
       for (const container of this.containers) container.dispose();
       this.templates.clear();
