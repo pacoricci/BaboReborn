@@ -51,7 +51,6 @@ export class ProfileStage {
     const { scene, camera } = this.renderer;
     scene.clearColor = new Color4(0, 0, 0, 0);
     scene.shadowsEnabled = false;
-    camera.unfreezeProjectionMatrix();
     camera.minZ = 0.05;
     camera.fov = 0.65;
     camera.upVector.set(0, 1, 0);

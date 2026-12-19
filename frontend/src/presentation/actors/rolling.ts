@@ -1,3 +1,5 @@
+import { MOVEMENT } from '../../gameconfig/tuning';
+
 // Cosmetic world-space rotation, deliberately independent of aim and simulation state.
 export class Rolling {
   x = 0;
@@ -20,8 +22,8 @@ export class Rolling {
       distance = Math.hypot(dx, dz);
     // Re-anchor after suspension or a large correction; never animate a teleport.
     if (visible && this.sampled && dt <= 0.25 && distance > 0 && distance <= 1) {
-      // Original PlayerUpdate.cpp: PI radians per world unit. Y-up presentation axes.
-      const half = (Math.PI * distance) / 2,
+      // No slip: arc length = radius × angle. The quaternion uses the half-angle.
+      const half = distance / (2 * MOVEMENT.radius),
         s = Math.sin(half) / distance;
       const ax = dz * s,
         az = -dx * s,

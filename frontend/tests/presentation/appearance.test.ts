@@ -5,6 +5,7 @@ import { DEFAULT_APPEARANCE, isAppearance } from '../../src/player/appearance';
 import { parseServerMessage } from '../../src/network/protocol';
 import { snap } from '../support/online';
 import { Rolling } from '../../src/presentation/actors/rolling';
+import { MOVEMENT } from '../../src/gameconfig/tuning';
 
 void test('appearance accepts only catalog templates and exactly three RGB colors', () => {
   assert.ok(isAppearance(DEFAULT_APPEARANCE));
@@ -39,23 +40,34 @@ void test('every skin survives appearance snapshot decoding', () => {
   }
 });
 const quaternion = (q: Rolling) => [q.x, q.y, q.z, q.w];
-void test('rolling follows displacement at original rate and accumulates in world space', () => {
+void test('rolling covers a quarter circumference in a quarter turn regardless of frame rate', () => {
   const a = new Rolling(),
     b = new Rolling();
+  const arc = (Math.PI * MOVEMENT.radius) / 2;
   a.update(0, 0, 1, true, 0);
   b.update(0, 0, 1, true, 0);
-  a.update(0.5, 0, 1, true, 0.1);
+  a.update(arc, 0, 1, true, 0.1);
   assert.ok(Math.abs(a.z + Math.SQRT1_2) < 1e-12);
   assert.ok(Math.abs(a.w - Math.SQRT1_2) < 1e-12);
-  for (let i = 1; i <= 10; i++) b.update(i / 20, 0, 1, true, 0.01);
+  for (let i = 1; i <= 10; i++) b.update((i * arc) / 10, 0, 1, true, 0.01);
   quaternion(a).forEach((v, i) => assert.ok(Math.abs(v - quaternion(b)[i]!) < 1e-12));
   const stationary = quaternion(a);
-  a.update(0.5, 0, 1, true, 0.1);
+  a.update(arc, 0, 1, true, 0.1);
   assert.deepEqual(quaternion(a), stationary);
   a.update(0, 0, 1, true, 0.1);
   assert.ok(Math.abs(a.w - 1) < 1e-12);
   for (let i = 0; i < 10000; i++) a.update(Math.sin(i / 100), Math.cos(i / 100), 1, true, 0.01);
   assert.ok(Math.abs(Math.hypot(...quaternion(a)) - 1) < 1e-12);
+});
+void test('diagonal travel rolls once per circumference about the perpendicular axis', () => {
+  const q = new Rolling();
+  const step = (Math.PI * MOVEMENT.radius) / (2 * Math.SQRT2);
+  q.update(0, 0, 1, true, 0);
+  q.update(step, step, 1, true, 0.15);
+  assert.ok(Math.abs(q.x - 0.5) < 1e-12);
+  assert.ok(Math.abs(q.z + 0.5) < 1e-12);
+  for (let i = 2; i <= 4; i++) q.update(i * step, i * step, 1, true, 0.15);
+  assert.ok(Math.abs(q.w + 1) < 1e-12);
 });
 void test('rolling reanchors large corrections and suspension, resets on new life and invisibility', () => {
   const q = new Rolling();

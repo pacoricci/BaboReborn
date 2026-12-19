@@ -1,5 +1,4 @@
 // Canvas-only projection of the arena view; no Babylon scene or simulation lifecycle.
-import { CAMERA } from '../camera';
 import type { ArenaMap } from '../../maps/types';
 import type { ArenaView } from '../view';
 
@@ -7,7 +6,7 @@ export function drawMinimap(
   ctx: CanvasRenderingContext2D,
   arena: ArenaMap,
   view: ArenaView,
-  camera: { x: number; y: number; height: number; fov: number },
+  camera: { x: number; y: number; height: number; verticalFovRadians: number; aspect: number },
 ): void {
   const scale = 216 / Math.max(arena.width, arena.height);
   ctx.fillStyle = '#273a2e';
@@ -45,8 +44,8 @@ export function drawMinimap(
   const p = view.player;
   ctx.strokeStyle = '#8fcfe866';
   ctx.lineWidth = 1;
-  const h = camera.height * Math.tan(camera.fov / 2) * 2,
-    w = h * CAMERA.aspect;
+  const h = camera.height * Math.tan(camera.verticalFovRadians / 2) * 2,
+    w = h * camera.aspect;
   ctx.strokeRect(
     (camera.x - w / 2) * scale,
     (arena.height - camera.y - h / 2) * scale,

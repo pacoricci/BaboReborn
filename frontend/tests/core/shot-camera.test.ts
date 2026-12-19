@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mapImpact, sphereImpact } from '../../src/core/ballistics';
 import { SMG_MUZZLE } from '../../src/gameconfig/tuning';
-import { CAMERA, followCamera } from '../../src/presentation/camera';
+import { CAMERA, arenaVerticalFovRadians, followCamera } from '../../src/presentation/camera';
 import { createPlayer, stepPlayer } from '../../src/core/simulation';
 import { createCollisionGrid } from '../../src/core/grid';
 
@@ -105,7 +105,15 @@ void test('camera follows the source weights, edge limits and linear update coef
   const edge = { x: 18, y: 18 };
   followCamera(edge, { x: 0, y: 0 }, { x: 0, y: 0 }, 36, 0.1);
   assert.deepEqual(edge, { x: 14.75, y: 14.5 });
-  assert.equal(CAMERA.aspect, 1.333);
   assert.equal(CAMERA.height, 7);
   near(2 * CAMERA.height * Math.tan(CAMERA.verticalFovRadians / 2), 8.08290376865476);
+});
+
+void test('arena framing preserves the reference height on wide screens and width on tall screens', () => {
+  const referenceHeight = 2 * CAMERA.height * Math.tan(CAMERA.verticalFovRadians / 2);
+  for (const aspect of [4 / 3, 16 / 9, 21 / 9, 1, 9 / 16]) {
+    const height = 2 * CAMERA.height * Math.tan(arenaVerticalFovRadians(aspect) / 2);
+    if (aspect >= CAMERA.aspect) near(height, referenceHeight);
+    else near(height * aspect, referenceHeight * CAMERA.aspect);
+  }
 });

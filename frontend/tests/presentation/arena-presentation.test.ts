@@ -155,7 +155,7 @@ void test('minimap projects rectangular maps, visible opponents and camera bound
         { id: 3, x: 15, y: 8, visible: false, healthFraction: 1, hitFlash: false },
       ],
     },
-    { x: 8, y: 10, height: 7, fov: Math.PI / 2 },
+    { x: 8, y: 10, height: 7, verticalFovRadians: Math.PI / 2, aspect: 16 / 9 },
   );
   assert.deepEqual(rectangles, [
     [0, 0, 216, 216],
@@ -168,6 +168,7 @@ void test('minimap projects rectangular maps, visible opponents and camera bound
   );
   assert.deepEqual(circles[0]?.slice(0, 3), [54, 81, 2.6]);
   assert.equal(outlines.length, 1);
+  assert.ok(Math.abs(outlines[0]![2]! - 134.4) < 1e-10);
   assert.ok(Math.abs(outlines[0]![3]! - 75.6) < 1e-10);
 });
 
@@ -204,7 +205,7 @@ void test('minimap opacity is independent of actor visibility and does not leak 
       ],
       objects: [{ id: 4, kind: 'flag-blue', x: 4, y: 4, z: 0 }],
     },
-    { x: 4, y: 4, height: 7, fov: 1 },
+    { x: 4, y: 4, height: 7, verticalFovRadians: 1, aspect: 4 / 3 },
   );
   assert.deepEqual(alphas, [0.5, 1]);
   assert.equal(context.globalAlpha, 1);

@@ -17,7 +17,7 @@ import { buildArena, buildTerrain, createArenaEngine, createArenaScene } from '.
 import { VisualKit } from '../assets/visual-kit';
 import { Vector3, Matrix } from '@babylonjs/core/Maths/math.vector';
 import '@babylonjs/core/Culling/ray';
-import { CAMERA, followCamera } from '../camera';
+import { CAMERA, arenaVerticalFovRadians, followCamera } from '../camera';
 import { clamp } from '../../core/geometry';
 import type { Vec2, Vec3 } from '../../core/geometry';
 import type { ArenaMap } from '../../maps/types';
@@ -64,12 +64,8 @@ export class ArenaRenderer {
       this.scene,
     );
     this.camera.upVector = new Vector3(0, 0, 1);
-    this.camera.fov = CAMERA.verticalFovRadians;
     this.camera.minZ = CAMERA.near;
     this.camera.maxZ = CAMERA.far;
-    this.camera.freezeProjectionMatrix(
-      Matrix.PerspectiveFovLH(CAMERA.verticalFovRadians, CAMERA.aspect, CAMERA.near, CAMERA.far),
-    );
     this.camera.setTarget(new Vector3(this.cameraPosition.x, 0, this.cameraPosition.y));
     this.camera.inputs.clear();
     this.kit = new VisualKit(
@@ -113,11 +109,13 @@ export class ArenaRenderer {
 
   resize(): void {
     // Cap actual pixels at 1080p, retaining the canvas aspect ratio.
-    const scale = Math.min(1, 1920 / this.canvas.clientWidth, 1080 / this.canvas.clientHeight);
+    const { clientWidth, clientHeight } = this.canvas;
+    const scale = Math.min(1, 1920 / clientWidth, 1080 / clientHeight) * this.resolutionScale;
     this.engine.setSize(
-      Math.round(this.canvas.clientWidth * scale * this.resolutionScale),
-      Math.round(this.canvas.clientHeight * scale * this.resolutionScale),
+      Math.max(1, Math.round(clientWidth * scale)),
+      Math.max(1, Math.round(clientHeight * scale)),
     );
+    this.camera.fov = arenaVerticalFovRadians(this.engine.getAspectRatio(this.camera));
   }
 
   aim(clientX: number, clientY: number): Vec2 {
@@ -200,7 +198,8 @@ export class ArenaRenderer {
     drawMinimap(this.miniContext, this.arena, view, {
       ...this.cameraPosition,
       height: this.camera.position.y,
-      fov: this.camera.fov,
+      verticalFovRadians: this.camera.fov,
+      aspect: this.engine.getAspectRatio(this.camera),
     });
   }
 }

@@ -4,6 +4,13 @@ import type { Vec2 } from '../core/geometry';
 import { CAMERA } from '../gameconfig/tuning';
 export { CAMERA } from '../gameconfig/tuning';
 
+// Keep the full reference view. Narrow windows need extra vertical space
+// so the horizontal map-edge inset cannot push the player off screen.
+export function arenaVerticalFovRadians(aspect: number): number {
+  if (aspect >= CAMERA.aspect) return CAMERA.verticalFovRadians;
+  return 2 * Math.atan((Math.tan(CAMERA.verticalFovRadians / 2) * CAMERA.aspect) / aspect);
+}
+
 // Shared target math also keeps the final alive target when the player dies.
 export function cameraTarget(
   player: Readonly<Vec2>,
