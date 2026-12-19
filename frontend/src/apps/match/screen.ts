@@ -1,4 +1,5 @@
 import { bindingLabel } from '../../player/game-options';
+import type { SettingsSection } from '../../player/game-options';
 import { createStore } from 'solid-js/store';
 import type { Match, LocalPlayer, RemotePlayer } from '../../contracts/session';
 import type { PlayerSettings } from '../../player/player-preferences';
@@ -89,10 +90,12 @@ export function presentResults(
     }),
   };
 }
+export type MatchPanel = 'match' | 'loadout' | SettingsSection;
+
 interface MatchScreenState {
   open: boolean;
   help: boolean;
-  panel: 'match' | 'options';
+  panel: MatchPanel;
   showScores: boolean;
   room: string;
   arena: string;
@@ -116,7 +119,6 @@ interface MatchScreenState {
   joining: boolean;
   canJoin: boolean;
   returnLabel: string;
-  selectionStatus: boolean;
   diagnosticsNotice: string;
   preferencesStatus: string;
   settings: PlayerSettings;
@@ -155,7 +157,6 @@ export function createMatchScreen(settings: PlayerSettings, invite: string) {
     joining: false,
     canJoin: false,
     returnLabel: 'Resume match',
-    selectionStatus: false,
     diagnosticsNotice: '',
     preferencesStatus: '',
     settings: { ...settings },
@@ -204,7 +205,6 @@ export function createMatchScreen(settings: PlayerSettings, invite: string) {
       canJoin: ready && menu.canJoin,
       spectator: menu?.spectator ?? true,
       intermission: menu?.intermission ?? false,
-      selectionStatus: !!value.own && value.own.status !== 'spectator',
       ...(ready
         ? {
             title: menu.title,

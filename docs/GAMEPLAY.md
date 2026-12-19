@@ -22,7 +22,15 @@ settings and applied by the [input adapter](../frontend/src/apps/match/input.ts)
 | Help                                     | H                     |
 
 Focus loss and the match menu release controls without pausing the online match.
-Equipment selection applies at the next spawn; dropped primaries allow immediate swaps.
+**Back** returns to the menu. **Escape** or **M** returns to the arena from any
+menu panel. Spectators join only with **Play**. For manual respawns, return to
+the arena and press your fire control.
+
+**Loadout** shows both equipment slots. Hover or focus an item for a hint.
+Selections apply at the next spawn. Dropped primaries allow immediate swaps.
+**Settings** groups Audio, Controls, Graphics and HUD. Adjust your crosshair
+under HUD and find diagnostics under Graphics. Press **G** for full screen
+or **H** for the current bindings and a shortcut to edit them.
 
 ## Modes and rounds
 

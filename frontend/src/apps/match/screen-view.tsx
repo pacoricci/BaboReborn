@@ -1,28 +1,28 @@
 import { Nickname } from '../../ui/nickname';
 import { isMenuShortcut } from './menu-shortcut';
-import { SettingsPanel } from '../../player/settings-view';
+import { Loadout, MatchSettings } from './menu-panels';
 import { actionLabels, bindingLabel } from '../../player/game-options';
 import type { Action } from '../../player/game-options';
 import type { PlayerSettings } from '../../player/player-preferences';
 import { createEffect, createSignal, For, on, onCleanup, Show } from 'solid-js';
 import { render } from 'solid-js/web';
-import { EQUIPMENT_NAMES, PRIMARIES, SECONDARIES } from '../../core/equipment';
+import { EQUIPMENT_NAMES } from '../../core/equipment';
 import type { Primary, Secondary } from '../../core/equipment';
 import { equipmentHelp } from '../../player/equipment-help';
-import type { MatchScreen } from './screen';
+import type { MatchScreen, MatchPanel } from './screen';
 
 interface MatchScreenCommands {
-  help(): void;
-  diagnostics(): void;
-  join(): void;
-  arena(): void;
-  leave(): void;
+  help: () => void;
+  diagnostics: () => void;
+  join: () => void;
+  arena: () => void;
+  leave: () => void;
   rooms: string;
-  equipment(): void;
-  retry(): void;
-  select(primary: Primary, secondary: Secondary): void;
-  options(patch: Partial<PlayerSettings>): void;
-  copy(link: string): Promise<void>;
+  panel: (panel: MatchPanel) => void;
+  retry: () => void;
+  select: (primary: Primary, secondary: Secondary) => void;
+  options: (patch: Partial<PlayerSettings>) => void;
+  copy: (link: string) => Promise<void>;
 }
 function RankingTable(props: { rows: MatchScreen['state']['results']['rows'] }) {
   return (
@@ -112,10 +112,14 @@ export function mountMatchScreen(
     let disposed = false;
     let menu!: HTMLElement;
     let help!: HTMLDialogElement;
-    let primary!: HTMLButtonElement;
-    let secondary!: HTMLButtonElement;
-    const [picker, setPicker] = createSignal<'primary' | 'secondary' | null>(null);
-    let options!: HTMLHeadingElement;
+    const [info, setInfo] = createSignal(false);
+    const panel = () => (state.open && state.ready ? state.panel : 'match');
+    const settingsSection = () => {
+      const current = panel();
+      return current === 'match' || current === 'loadout' ? null : current;
+    };
+    const selection = () =>
+      `${EQUIPMENT_NAMES[state.settings.primary]} / ${EQUIPMENT_NAMES[state.settings.secondary]}`;
     let invite!: HTMLInputElement;
     let wasOpen = false;
     let previousPanel = 'match';
@@ -149,7 +153,7 @@ export function mountMatchScreen(
         () => [
           state.open,
           state.help,
-          state.panel,
+          panel(),
           state.ready,
           state.canJoin,
           state.joining,
@@ -157,31 +161,39 @@ export function mountMatchScreen(
           state.failed,
         ],
         () => {
-          const current = state;
-          if (current.help && !help.open) help.showModal();
-          else if (!current.help && help.open) help.close();
-          if (!current.open) setPicker(null);
-          // Authority can remove the focused action on death, phase change or failure.
-          if (current.open && !current.help) {
-            if (current.panel !== previousPanel)
-              (current.panel === 'match' ? primary : options).focus();
-            else if (
+          if (state.help && !help.open) help.showModal();
+          else if (!state.help && help.open) help.close();
+          const current = panel();
+          if (!state.open) {
+            setInfo(false);
+            setCopyStatus('');
+            setCopyFallback(false);
+          } else if (!state.help) {
+            // Moving between settings tabs leaves focus on the active tab.
+            if (current !== previousPanel && current === 'loadout') {
+              menu.querySelector<HTMLInputElement>('input:checked')?.focus();
+            } else if (
+              settingsSection() &&
+              (previousPanel === 'match' || previousPanel === 'loadout')
+            ) {
+              menu.querySelector('h2')?.focus();
+            } else if (current === 'match' && current !== previousPanel && state.ready) {
+              const trigger = previousPanel === 'loadout' ? '#loadout-toggle' : '#settings-toggle';
+              menu.querySelector<HTMLButtonElement>(trigger)?.focus();
+            } else if (
               !wasOpen ||
-              (document.activeElement instanceof HTMLElement &&
-                (document.activeElement.closest('[hidden]') ||
-                  document.activeElement.matches(':disabled')))
-            )
+              document.activeElement === document.body ||
+              document.activeElement?.closest('[hidden], :disabled')
+            ) {
+              menu.scrollTop = 0;
               menu.focus();
+            }
           }
-          wasOpen = current.open;
-          previousPanel = current.panel;
+          wasOpen = state.open;
+          previousPanel = current;
         },
       ),
     );
-    function panel(value: 'match' | 'options') {
-      setPicker(null);
-      screen.update({ panel: value });
-    }
     async function toggleFullscreen() {
       if (fullscreenPending()) return;
       setFullscreenPending(true);
@@ -253,7 +265,7 @@ export function mountMatchScreen(
           <header class="controls-heading">
             <h2 id="controls-title">Controls</h2>
             <button class="text-action" onClick={() => commands.help()}>
-              Close · H / Esc / M
+              Close <kbd>Esc</kbd>
             </button>
           </header>
           <dl class="match-controls">
@@ -272,23 +284,24 @@ export function mountMatchScreen(
               ]}
             >
               {(control) => (
-                <>
-                  <dt>{control[0]}</dt>
-                  <dd>{control[1]}</dd>
-                </>
+                <div>
+                  <dt>{control[1]}</dt>
+                  <dd>{control[0]}</dd>
+                </div>
               )}
             </For>
           </dl>
-          <p class="muted">
-            {equipmentHelp(
-              state.settings.primary,
-              state.settings.secondary,
-              bindingLabel(state.settings.bindings.fire),
-              bindingLabel(state.settings.bindings.secondary),
-            )}
+          <p>
+            {equipmentHelp(state.settings.primary, state.settings.bindings)}{' '}
+            {equipmentHelp(state.settings.secondary, state.settings.bindings)}
           </p>
           <p class="muted">Each life includes 2 grenades and 1 Molotov.</p>
-          <p class="muted">The match continues while you read.</p>
+          <footer>
+            <button class="text-action" onClick={() => commands.panel('controls')}>
+              Edit bindings
+            </button>
+            <span>The match continues.</span>
+          </footer>
         </dialog>
         <main
           ref={(element) => {
@@ -300,244 +313,203 @@ export function mountMatchScreen(
           aria-labelledby="title"
           hidden={!state.open}
           data-state={state.status}
+          data-panel={panel()}
         >
-          <header class="menu-heading">
-            <div>
-              <p id="room-name">{state.room}</p>
-              <h1 id="title" class="sr-only">
-                {state.title}
-              </h1>
-              <p class="arena-summary">
-                <span id="arena-name">{state.arena}</span>
-                <span id="server-info">{state.serverInfo}</span>
-              </p>
-            </div>
-            <button
-              id="online-copy"
-              class="text-action"
-              type="button"
-              disabled={!state.invite}
-              onClick={() => void copy()}
-            >
-              Copy invite link
-            </button>
+          <h1 id="title" class="sr-only">
+            {state.title}
+          </h1>
+          <header class="menu-heading" hidden={panel() !== 'match'}>
+            <p id="room-name">{state.room}</p>
+            <p class="arena-summary">
+              <span id="arena-name">{state.arena}</span>
+              <span id="server-info">{state.serverInfo}</span>
+            </p>
           </header>
-          <p id="connection" class="muted" role="status" hidden={state.ready}>
-            {state.connection}
+          <Show when={panel() !== 'match'}>
+            <header class="panel-heading">
+              <h2 tabindex="-1">{panel() === 'loadout' ? 'Loadout' : 'Settings'}</h2>
+              <button id="panel-back" class="text-action" onClick={() => commands.panel('match')}>
+                Back
+              </button>
+            </header>
+            <Show when={panel() === 'loadout'}>
+              <Loadout settings={state.settings} select={commands.select} />
+              <p class="spawn-summary">
+                {state.spectator ? 'Selected' : 'Next spawn'} · {selection()}
+              </p>
+            </Show>
+            <Show when={settingsSection()}>
+              {(section) => (
+                <MatchSettings
+                  section={section()}
+                  navigate={commands.panel}
+                  settings={state.settings}
+                  change={commands.options}
+                  diagnostics={commands.diagnostics}
+                  diagnosticsNotice={state.diagnosticsNotice}
+                />
+              )}
+            </Show>
+          </Show>
+          <p id="preferences-status" role="status">
+            {state.preferencesStatus}
           </p>
-          <input
-            ref={(element) => {
-              invite = element;
-            }}
-            id="online-invite"
-            aria-label="Room link"
-            readonly
-            value={state.invite}
-            hidden={!copyFallback()}
-          />
-          <p id="online-copy-status" class="muted" role="status">
-            {copyStatus()}
+          <p id="connection" role="status" hidden={state.ready}>
+            {state.connection}
           </p>
           <p id="notice" class="state-notice" role="status" hidden={state.hideNotice}>
             {state.notice}
           </p>
-          <div id="menu-layout" class="menu-layout" hidden={state.failed || !state.hasSession}>
-            <div class="menu-content">
-              <section
-                id="panel-match"
-                class="menu-panel"
-                aria-label="Equipment"
-                hidden={state.panel !== 'match'}
+          <div class="menu-actions">
+            <button
+              id="join"
+              hidden={!state.ready || !state.spectator || state.intermission}
+              disabled={!state.canJoin}
+              onClick={commands.join}
+            >
+              {state.joining ? 'Joining…' : 'Play'}
+            </button>
+            <button
+              id="watch"
+              hidden={!state.ready || !state.spectator || state.intermission}
+              disabled={state.joining}
+              onClick={commands.arena}
+            >
+              Spectate
+            </button>
+            <button
+              id="resume"
+              hidden={!state.ready || state.spectator || state.intermission}
+              disabled={state.joining}
+              onClick={commands.arena}
+            >
+              {state.returnLabel} <kbd aria-hidden="true">Esc</kbd>
+            </button>
+            <button
+              id="view-results"
+              hidden={!state.ready || !state.intermission}
+              onClick={commands.arena}
+            >
+              View results
+            </button>
+            <button id="retry" hidden={!state.failed} onClick={commands.retry}>
+              {state.hasSession ? 'Reconnect' : 'Retry connection'}
+            </button>
+          </div>
+          <p
+            id="reconnect-note"
+            class="muted"
+            hidden={!state.failed || !state.hasSession || !state.guest}
+          >
+            Reconnecting resets your score.
+          </p>
+          <div class="menu-home" hidden={panel() !== 'match'}>
+            <div class="menu-choices" hidden={!state.ready}>
+              <button
+                id="loadout-toggle"
+                aria-label="Loadout"
+                class="menu-choice"
+                aria-describedby="loadout-summary"
+                onClick={() => commands.panel('loadout')}
               >
-                <div class="loadout" hidden={!!picker()}>
-                  <button
-                    id="primary"
-                    class="loadout-choice"
-                    ref={(element) => {
-                      primary = element;
-                    }}
-                    aria-label={`Primary: ${EQUIPMENT_NAMES[state.settings.primary]}`}
-                    aria-expanded={picker() === 'primary'}
-                    aria-controls="equipment-picker"
-                    onClick={() => setPicker(picker() === 'primary' ? null : 'primary')}
-                  >
+                <span>Loadout</span>
+                <span id="loadout-summary">
+                  <Show when={!state.spectator}>Next spawn · </Show>
+                  {selection()}
+                </span>
+                <Show
+                  when={
+                    state.open &&
+                    state.ready &&
+                    (state.spectator || state.respawnSeconds !== null || state.intermission)
+                  }
+                >
+                  <span class="loadout-images">
                     <img
                       src={`/equipment/${state.settings.primary}.png`}
                       alt=""
                       width="160"
                       height="120"
                     />
-                    <span class="equipment-slot">Primary</span>
-                    <strong>{EQUIPMENT_NAMES[state.settings.primary]}</strong>
-                    <span class="equipment-change">Change</span>
-                  </button>
-                  <button
-                    id="secondary"
-                    class="loadout-choice"
-                    ref={(element) => {
-                      secondary = element;
-                    }}
-                    aria-label={`Secondary: ${EQUIPMENT_NAMES[state.settings.secondary]}`}
-                    aria-expanded={picker() === 'secondary'}
-                    aria-controls="equipment-picker"
-                    onClick={() => setPicker(picker() === 'secondary' ? null : 'secondary')}
-                  >
                     <img
                       src={`/equipment/${state.settings.secondary}.png`}
                       alt=""
                       width="160"
                       height="120"
                     />
-                    <span class="equipment-slot">Secondary</span>
-                    <strong>{EQUIPMENT_NAMES[state.settings.secondary]}</strong>
-                    <span class="equipment-change">Change</span>
-                  </button>
-                </div>
-                <Show when={picker()}>
-                  {(slot) => (
-                    <fieldset
-                      id="equipment-picker"
-                      class="equipment-picker"
-                      ref={(element) =>
-                        queueMicrotask(() => {
-                          if (!disposed && element.isConnected && state.open)
-                            element.querySelector<HTMLInputElement>('input:checked')?.focus();
-                        })
-                      }
-                    >
-                      <legend>
-                        {slot() === 'primary' ? 'Primary weapon' : 'Secondary equipment'}
-                      </legend>
-                      <div class="equipment-grid">
-                        <For each={slot() === 'primary' ? PRIMARIES : SECONDARIES}>
-                          {(weapon) => (
-                            <label class="equipment-option">
-                              <input
-                                type="radio"
-                                name="equipment"
-                                value={weapon}
-                                checked={state.settings[slot()] === weapon}
-                                onChange={() => {
-                                  if (slot() === 'primary')
-                                    commands.select(weapon as Primary, state.settings.secondary);
-                                  else commands.select(state.settings.primary, weapon as Secondary);
-                                }}
-                              />
-                              <img
-                                src={`/equipment/${weapon}.png`}
-                                alt=""
-                                width="160"
-                                height="120"
-                              />
-                              <span>{EQUIPMENT_NAMES[weapon]}</span>
-                            </label>
-                          )}
-                        </For>
-                      </div>
-                      <button
-                        class="text-action"
-                        onClick={() => {
-                          const trigger = slot() === 'primary' ? primary : secondary;
-                          setPicker(null);
-                          trigger.focus();
-                        }}
-                      >
-                        Done
-                      </button>
-                    </fieldset>
-                  )}
+                  </span>
                 </Show>
-                <p id="selection-status" class="muted" hidden={!state.selectionStatus}>
-                  Applies next spawn.
-                </p>
-              </section>
-              <section
-                id="panel-options"
-                class="menu-panel"
-                hidden={state.panel !== 'options'}
-                aria-labelledby="options-heading"
-              >
-                <div class="settings-heading">
-                  <button
-                    id="panel-back"
-                    class="text-action"
-                    hidden={state.panel === 'match'}
-                    onClick={() => panel('match')}
-                  >
-                    Back
-                  </button>
-                  <h2
-                    ref={(element) => {
-                      options = element;
-                    }}
-                    id="options-heading"
-                    tabindex="-1"
-                  >
-                    Settings
-                  </h2>
-                </div>
-                <SettingsPanel
-                  settings={state.settings}
-                  change={(patch) => commands.options(patch)}
-                />
-
-                <button
-                  class="text-action"
-                  aria-keyshortcuts="L F8"
-                  onClick={() => commands.diagnostics()}
-                >
-                  Export diagnostics · L
-                </button>
-                <Show when={state.diagnosticsNotice}>
-                  <p class="muted" role="status">
-                    {state.diagnosticsNotice}
-                  </p>
-                </Show>
-              </section>
-              <p id="preferences-status" class="muted" role="status">
-                {state.preferencesStatus}
-              </p>
-            </div>
-          </div>
-          <footer class="menu-footer" hidden={state.panel !== 'match' && !state.failed}>
-            <div class="menu-actions">
-              <button
-                id="join"
-                hidden={!state.ready || !state.spectator}
-                disabled={!state.canJoin}
-                onClick={() => commands.join()}
-              >
-                {state.joining ? 'Joining…' : 'Play'}
               </button>
               <button
-                id="watch"
-                hidden={!state.ready || !state.spectator || state.intermission}
-                disabled={!state.ready || state.joining}
-                onClick={() => commands.arena()}
+                id="settings-toggle"
+                class="menu-choice"
+                onClick={() => commands.panel('audio')}
               >
-                Spectate
-              </button>
-              <button
-                id="resume"
-                hidden={!state.ready || state.spectator || state.intermission}
-                disabled={!state.ready || state.joining}
-                onClick={() => commands.arena()}
-              >
-                {state.returnLabel}
-              </button>
-              <button
-                id="view-results"
-                hidden={!state.ready || !state.intermission}
-                disabled={!state.ready || state.joining}
-                onClick={() => commands.arena()}
-              >
-                View results
-              </button>
-              <button id="retry" hidden={!state.failed} onClick={() => commands.retry()}>
-                {state.hasSession ? 'Reconnect' : 'Retry connection'}
+                Settings
               </button>
             </div>
-            <div class="menu-links">
+            <div class="menu-tools">
+              <button
+                id="online-copy"
+                class="text-action"
+                aria-label="Copy invite link"
+                hidden={!state.invite}
+                onClick={() => void copy()}
+              >
+                Copy invite
+              </button>
+              <button
+                class="text-action"
+                id="fullscreen-toggle"
+                hidden={!document.fullscreenEnabled}
+                disabled={fullscreenPending()}
+                aria-pressed={fullscreen()}
+                aria-keyshortcuts="G"
+                onClick={() => void toggleFullscreen()}
+              >
+                {fullscreen() ? 'Exit full screen' : 'Full screen'} <kbd>G</kbd>
+              </button>
+              <button
+                class="text-action"
+                id="controls-toggle"
+                hidden={!state.ready}
+                onClick={commands.help}
+              >
+                Controls <kbd>H</kbd>
+              </button>
+            </div>
+            <input
+              ref={(element) => {
+                invite = element;
+              }}
+              id="online-invite"
+              aria-label="Room link"
+              readonly
+              value={state.invite}
+              hidden={!copyFallback()}
+            />
+            <p id="online-copy-status" role="status">
+              {copyStatus()}
+            </p>
+            <footer class="menu-footer">
+              <a href={commands.rooms} id="leave" onClick={action(commands.leave)}>
+                {state.hasSession ? 'Leave room' : 'Back to rooms'}
+              </a>
+              <Show when={state.failed && state.portal}>
+                <a id="all-servers" href={state.portal!}>
+                  All rooms
+                </a>
+              </Show>
+              <button
+                class="text-action"
+                aria-controls="menu-info"
+                aria-expanded={info()}
+                onClick={() => setInfo(!info())}
+              >
+                Info
+              </button>
+            </footer>
+            <nav id="menu-info" aria-label="Information" hidden={!info()}>
               <a
                 href="/privacy.html"
                 target="_blank"
@@ -552,52 +524,10 @@ export function mountMatchScreen(
               <a href="/credits.html" target="_blank" rel="noopener" aria-label="Credits (new tab)">
                 Credits
               </a>
-              <button
-                class="text-action"
-                id="fullscreen-toggle"
-                hidden={!document.fullscreenEnabled}
-                disabled={fullscreenPending()}
-                aria-pressed={fullscreen()}
-                aria-keyshortcuts="G"
-                onClick={() => void toggleFullscreen()}
-              >
-                {fullscreen() ? 'Exit full screen · G' : 'Full screen · G'}
-              </button>
-              <button
-                class="text-action"
-                id="controls-toggle"
-                hidden={!state.ready}
-                onClick={() => commands.help()}
-              >
-                Controls · H
-              </button>
-              <button
-                class="text-action"
-                id="settings-toggle"
-                hidden={state.panel !== 'match'}
-                onClick={() => panel('options')}
-              >
-                Settings
-              </button>
-              <a href={commands.rooms} id="leave" onClick={action(() => commands.leave())}>
-                {state.hasSession ? 'Leave room' : 'Back to rooms'}
-              </a>
-              <Show when={state.failed && state.portal}>
-                <a id="all-servers" href={state.portal!}>
-                  All rooms
-                </a>
-              </Show>
-            </div>
-          </footer>
+            </nav>
+          </div>
           <p class="muted" role="status" hidden={!fullscreenError()}>
             {fullscreenError()}
-          </p>
-          <p
-            id="reconnect-note"
-            class="muted"
-            hidden={!state.failed || !state.hasSession || !state.guest}
-          >
-            Reconnecting resets your score.
           </p>
         </main>
         <section
@@ -638,7 +568,7 @@ export function mountMatchScreen(
           </div>
           <p id="round-status">{state.results.notice}</p>
           <div id="result-actions" class="result-actions" hidden={!state.results.intermission}>
-            <button id="result-equipment" onClick={() => commands.equipment()}>
+            <button id="result-equipment" onClick={() => commands.panel('loadout')}>
               Next spawn equipment
             </button>
             <a href={commands.rooms} id="result-leave" onClick={action(() => commands.leave())}>

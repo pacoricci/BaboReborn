@@ -10,6 +10,7 @@ import { parseServerInfo, prepareConnection } from '../../network/discovery';
 import { readAppearance, unavailableAppearance } from '../../presentation/ui/appearance-settings';
 import { matchMenuState } from './menu-state';
 import { createMatchScreen } from './screen';
+import type { MatchPanel } from './screen';
 import { mountMatchScreen } from './screen-view';
 import './style.css';
 import { readSettings, saveSettings } from '../../player/player-settings';
@@ -32,7 +33,6 @@ import { updateSniperScope } from './sniper-scope';
 import { exportDiagnostics } from './diagnostics';
 import { JoinRequest } from './join-request';
 import type { Restriction } from '../../contracts/server';
-import { SAVED_STATUS_MS } from '../../player/preferences';
 
 const WARNING_REFRESH_MS = 250;
 
@@ -57,7 +57,6 @@ void startWithContent(() => {
     },
     () => refreshMenu(),
   );
-  let preferencesTimer: ReturnType<typeof setTimeout> | undefined;
   const access = new MatchAccess(
     new URL(location.href),
     serverContext(),
@@ -106,8 +105,7 @@ void startWithContent(() => {
     diagnostics: () => {
       const timeline = lifecycle.diagnostics.snapshot(performance.now());
       if (!timeline.samples.length) {
-        if (!screen.state.open) showMenu();
-        openPanel('options');
+        openPanel('graphics');
         screen.update({ diagnosticsNotice: 'Enable diagnostics in Settings' });
         return;
       }
@@ -117,10 +115,7 @@ void startWithContent(() => {
     arena: returnToArena,
     leave: leaveRoom,
     rooms: roomsPath(),
-    equipment: () => {
-      showMenu();
-      openPanel('match');
-    },
+    panel: openPanel,
     retry: () => location.reload(),
     select: (primary, secondary) => {
       settings.primary = primary;
@@ -290,9 +285,10 @@ void startWithContent(() => {
         )
       : null;
   }
-  function openPanel(name: 'match' | 'options'): void {
-    if (screen.state.panel !== name) audio.sample('ui-select');
-    screen.update({ panel: name });
+  function openPanel(panel: MatchPanel): void {
+    if (!screen.state.open || screen.state.help) showMenu();
+    else if (screen.state.panel !== panel) audio.sample('ui-select');
+    screen.update({ panel, diagnosticsNotice: '' });
   }
   let helpFromArena = false;
   function toggleHelp(): void {
@@ -337,7 +333,7 @@ void startWithContent(() => {
     music.start();
     controls.active = true;
     // The menu always reopens on its main panel.
-    screen.update({ open: false, help: false, panel: 'match' });
+    screen.update({ open: false, help: false, panel: 'match', diagnosticsNotice: '' });
     canvas.inert = false;
     document.body.classList.add('playing');
     canvas.focus();
@@ -365,6 +361,7 @@ void startWithContent(() => {
     join.cancel();
     showMenu();
     screen.update({
+      panel: 'match',
       connection: lifecycle.session ? 'Disconnected' : 'Unable to connect',
       ...(!lifecycle.session ? { arena: 'UNAVAILABLE' } : {}),
       title: lifecycle.session ? 'Connection interrupted' : 'Unable to enter room',
@@ -404,7 +401,6 @@ void startWithContent(() => {
     'pagehide',
     () => {
       access.dispose();
-      clearTimeout(preferencesTimer);
       clearInterval(warningTimer);
       audio.stop();
       music.dispose();
@@ -423,19 +419,13 @@ void startWithContent(() => {
   });
   canvas.inert = true;
   function savePreferences(): void {
-    clearTimeout(preferencesTimer);
     const saved = saveSettings(settings);
     screen.update({
       settings: { ...settings },
       preferencesStatus: saved
-        ? 'Saved.'
+        ? ''
         : 'Storage unavailable. Preferences may be lost when you leave.',
     });
-    if (saved)
-      preferencesTimer = setTimeout(
-        () => screen.update({ preferencesStatus: '' }),
-        SAVED_STATUS_MS,
-      );
   }
   function applyOptions(): void {
     audio.enabled = settings.sound;

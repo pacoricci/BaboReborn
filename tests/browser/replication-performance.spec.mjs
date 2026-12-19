@@ -45,6 +45,7 @@ test('measure real browser frame time during a 16-participant battle', async ({ 
     .click();
   await expect(page.locator('#join')).toBeEnabled();
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('tab', { name: 'Graphics' }).click();
   await page.locator('summary').filter({ hasText: 'Diagnostics' }).click();
   await page.getByRole('checkbox', { name: 'Collect diagnostics', exact: true }).check();
   await page.getByRole('button', { name: 'Back', exact: true }).click();

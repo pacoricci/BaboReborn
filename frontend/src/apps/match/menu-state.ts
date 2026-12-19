@@ -15,14 +15,14 @@ export function matchMenuState(
   const alive = own.status === 'alive';
   const canRespawn = !intermission && own.status === 'dead' && remaining === 0;
   const lifeNotice = alive
-    ? 'You can still take damage while this menu is open.'
+    ? 'Match live · You can still take damage.'
     : spectator
       ? 'Choose Play to join.'
       : remaining > 0
         ? `Respawn in ${Math.ceil(remaining)}s.`
         : match.rules.forceRespawn
           ? 'You will respawn automatically.'
-          : `Ready to respawn. Return to the arena, then press ${fire} to spawn.`;
+          : `In the arena, press ${fire} to spawn.`;
   return {
     canJoin: spectator && !intermission && !joining,
     canRespawn: canRespawn && !match.rules.forceRespawn,
