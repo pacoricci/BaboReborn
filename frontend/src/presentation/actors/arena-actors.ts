@@ -20,7 +20,7 @@ import type { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
 import { Vector3, Matrix, Quaternion } from '@babylonjs/core/Maths/math.vector';
 import { Color3 } from '@babylonjs/core/Maths/math.color';
-import { SMG_MUZZLE } from '../../gameconfig/tuning';
+import { MOVEMENT, SMG_MUZZLE } from '../../gameconfig/tuning';
 import type { ArenaView, PlayerView, ShotView } from '../view';
 
 interface Actor {
@@ -96,7 +96,7 @@ export class ArenaActors {
       },
     });
     ball.rotationQuaternion = Quaternion.Identity();
-    ball.position.y = 0.25;
+    ball.position.y = MOVEMENT.radius;
     let bar: Mesh | undefined;
     if (showHealth) {
       bar = MeshBuilder.CreateBox(
@@ -136,7 +136,7 @@ export class ArenaActors {
         this.scene,
       );
       shield.parent = aim;
-      shield.position.y = 0.25;
+      shield.position.y = MOVEMENT.radius;
       const shieldMaterial = ownMaterial('shield-glow', '#92e5ff', 0.7);
       shieldMaterial.alpha = 0.42;
       shieldMaterial.opacityFresnelParameters = new FresnelParameters();

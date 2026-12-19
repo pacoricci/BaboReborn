@@ -15,7 +15,7 @@ import { EquipmentMotion } from '../../../frontend/src/presentation/actors/equip
 import type { ArenaView, ObjectView, PlayerView } from '../../../frontend/src/presentation/view';
 import { DEFAULT_APPEARANCE } from '../../../frontend/src/player/appearance';
 import type { Appearance } from '../../../frontend/src/player/appearance';
-import { SMG_MUZZLE } from '../../../frontend/src/gameconfig/tuning';
+import { CAMERA, SMG_MUZZLE } from '../../../frontend/src/gameconfig/tuning';
 
 export interface PreviewSettings {
   id: string;
@@ -81,7 +81,7 @@ export class PreviewStage {
     );
     this.root = new TransformNode('inspection-root', this.renderer.scene);
     this.root.position.set(8, 0, 8);
-    this.renderer.camera.unfreezeProjectionMatrix();
+    this.renderer.camera.fov = CAMERA.verticalFovRadians;
     // Override the camera after the game adapter has positioned it. No production
     // camera policy is changed by this developer-only orbit camera.
     this.renderer.scene.onBeforeRenderObservable.add(() => {

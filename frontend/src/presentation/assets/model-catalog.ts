@@ -1,6 +1,6 @@
 // Art attachments and fallback bounds, never collision or gameplay definitions.
 import { PRIMARY_MODELS } from '../actors/arsenal';
-import { SMG_MUZZLE } from '../../gameconfig/tuning';
+import { MOVEMENT, SMG_MUZZLE } from '../../gameconfig/tuning';
 export const WORLD_MODELS = [
   'wall',
   'health',
@@ -46,14 +46,15 @@ for (const team of ['blue', 'red']) {
   };
   MODEL_DEFINITIONS[`base-${team}`] = { fallbackSize: [1.3, 0.06, 1.3] };
 }
-MODEL_DEFINITIONS.babo = { clone: true, fallbackSize: [0.5, 0.5, 0.5] };
+const diameter = 2 * MOVEMENT.radius;
+MODEL_DEFINITIONS.babo = { clone: true, fallbackSize: [diameter, diameter, diameter] };
 MODEL_DEFINITIONS.knives!.parts = Array.from({ length: 8 }, (_, i) => `blade-${i}`);
 MODEL_DEFINITIONS.knives!.fallbackSize = [1.3, 0.04, 1.3];
-MODEL_DEFINITIONS.knives!.fallbackOffset = [0, 0.25, 0];
+MODEL_DEFINITIONS.knives!.fallbackOffset = [0, MOVEMENT.radius, 0];
 MODEL_DEFINITIONS['weapon-mount'] = {
   parts: [...PRIMARY_MODELS],
   fallbackSize: [0.01, 0.01, 0.01],
-  fallbackOffset: [0, 0.25, 0],
+  fallbackOffset: [0, MOVEMENT.radius, 0],
 };
 MODEL_DEFINITIONS.minibot!.parts = ['turret-head'];
 MODEL_DEFINITIONS.wall = { clone: true, fallbackSize: [1, 1, 1] };

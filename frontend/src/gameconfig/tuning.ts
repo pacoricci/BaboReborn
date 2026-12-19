@@ -245,7 +245,7 @@ export const CAMERA = {
   height: 7,
   // [radians] Vertical field of view; baseline is pi/3. Range: 1e-06..3.13.
   verticalFovRadians: 1.0471975511965976,
-  // [ratio] Fixed projection aspect from the reference full viewport. Range: 1e-06..unbounded.
+  // [ratio] Reference frame to keep visible as the viewport changes. Range: 1e-06..unbounded.
   aspect: 1.333,
   // [cells] Near clipping plane. Range: 1e-06..unbounded.
   near: 1,
