@@ -11,6 +11,7 @@ import { createSecondaryGeometry } from './secondary-geometry';
 import type { Scene } from '@babylonjs/core/scene';
 import type { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
 import { ARSENAL_COLORS } from '../../frontend/src/presentation/actors/arsenal';
+import { MOVEMENT } from '../../frontend/src/gameconfig/tuning';
 export function createWorldGeometry(
   scene: Scene,
   kind: string,
@@ -87,7 +88,11 @@ export function createWorldGeometry(
     barrel.rotation.x = Math.PI / 2;
     barrel.parent = head;
   } else if (kind === 'babo') {
-    const ball = MeshBuilder.CreateSphere('babo', { diameter: 0.5, segments: 20 }, scene);
+    const ball = MeshBuilder.CreateSphere(
+      'babo',
+      { diameter: 2 * MOVEMENT.radius, segments: 20 },
+      scene,
+    );
     ball.parent = root;
     ball.material = material('babo-skin', '#ffffff');
   } else throw new Error(`Unknown model recipe: ${kind}`);
