@@ -45,7 +45,7 @@ void test('menu visibility, settings and score hold do not mutate authority or r
   const { screen, snapshot, refresh } = fixture();
   refresh();
   const rows = screen.state.results;
-  screen.update({ open: false, showScores: true, panel: 'options' });
+  screen.update({ open: false, showScores: true, panel: 'audio' });
   snapshot.tick++;
   refresh();
   assert.equal(screen.state.results, rows);

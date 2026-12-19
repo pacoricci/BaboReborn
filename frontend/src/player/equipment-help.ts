@@ -1,4 +1,8 @@
+import { isPrimary } from '../core/equipment';
 import type { Primary, Secondary } from '../core/equipment';
+import { bindingLabel } from './game-options';
+import type { Bindings } from './game-options';
+
 const primaryHelp: Record<Primary, string> = {
   smg: 'Hold left mouse to fire. Short bursts stay more accurate.',
   shotgun: 'Five pellets per shell. Six shells trigger a full reload.',
@@ -15,11 +19,8 @@ const secondaryHelp: Record<Secondary, string> = {
   shield: 'Space: temporarily reduce incoming damage.',
   minibot: 'Space: place one stationary turret toward your aim for 5 s.',
 };
-export function equipmentHelp(
-  primary: Primary,
-  secondary: Secondary,
-  fire = 'left mouse',
-  useSecondary = 'Space',
-): string {
-  return `${primaryHelp[primary].replace('left mouse', fire)} ${secondaryHelp[secondary].replace('Space', useSecondary)}`;
+export function equipmentHelp(item: Primary | Secondary, bindings: Bindings): string {
+  return isPrimary(item)
+    ? primaryHelp[item].replace('left mouse', bindingLabel(bindings.fire))
+    : secondaryHelp[item].replace('Space', bindingLabel(bindings.secondary));
 }

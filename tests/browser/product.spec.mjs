@@ -189,9 +189,17 @@ async function enterRoom(page, index, name, bots = 0) {
   return wire;
 }
 
+async function openDiagnostics(page) {
+  const collection = page.getByRole('checkbox', { name: 'Collect diagnostics', exact: true });
+  if (await collection.isVisible()) return;
+  await page.getByRole('tab', { name: 'Graphics' }).click();
+  if (!(await collection.isVisible()))
+    await page.locator('summary').filter({ hasText: 'Diagnostics' }).click();
+}
+
 async function enableDiagnostics(page) {
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  await page.locator('summary').filter({ hasText: 'Diagnostics' }).click();
+  await openDiagnostics(page);
   await page.getByRole('checkbox', { name: 'Collect diagnostics', exact: true }).check();
   await page.getByRole('button', { name: 'Back', exact: true }).click();
 }
@@ -397,7 +405,7 @@ test('release match exports recent diagnostics with L, F8 and the settings actio
   const downloads = [];
   page.on('download', (download) => downloads.push(download));
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  await page.locator('summary').filter({ hasText: 'Diagnostics' }).click();
+  await openDiagnostics(page);
   const collection = page.getByRole('checkbox', { name: 'Collect diagnostics', exact: true });
   await expect(collection).not.toBeChecked();
   await page.getByRole('button', { name: 'Export diagnostics · L', exact: true }).click();
@@ -408,8 +416,7 @@ test('release match exports recent diagnostics with L, F8 and the settings actio
   await page.keyboard.press('l');
   await expect(page.getByText('Enable diagnostics in Settings', { exact: true })).toBeVisible();
   expect(downloads).toHaveLength(0);
-  if (!(await collection.isVisible()))
-    await page.locator('summary').filter({ hasText: 'Diagnostics' }).click();
+  await expect(collection).toBeVisible();
   await collection.check();
   await expect(page.getByText('Enable diagnostics in Settings', { exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'Back', exact: true }).click();
@@ -501,13 +508,12 @@ test('release match exports recent diagnostics with L, F8 and the settings actio
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByRole('checkbox', { name: 'Combat sounds', exact: true }).focus();
   await page.keyboard.press('l'); // Do not intercept keys while editing a control.
+  await openDiagnostics(page);
   const button = page.getByRole('button', { name: 'Export diagnostics · L', exact: true });
   await expect(button).toHaveAttribute('aria-keyshortcuts', 'L F8');
   expect(downloads).toHaveLength(2);
   await page.screenshot({ path: 'output/playwright/diagnostics-settings.png' });
   const fromButton = page.waitForEvent('download');
-  if (!(await collection.isVisible()))
-    await page.locator('summary').filter({ hasText: 'Diagnostics' }).click();
   await collection.uncheck();
   await button.click();
   const second = JSON.parse(await readFile(await (await fromButton).path(), 'utf8'));
@@ -528,40 +534,43 @@ test('release match exports recent diagnostics with L, F8 and the settings actio
   await collection.check();
   await page.reload();
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  if (!(await collection.isVisible()))
-    await page.locator('summary').filter({ hasText: 'Diagnostics' }).click();
+  await openDiagnostics(page);
   await expect(collection).toBeChecked();
   const restoredDownload = page.waitForEvent('download');
   await button.click();
   const restored = JSON.parse(await readFile(await (await restoredDownload).path(), 'utf8'));
   expect(restored.timeline.collecting).toBe(true);
   expect(restored.timeline.samples.some((sample) => sample.kind === 'frame')).toBe(true);
-  if (!(await collection.isVisible()))
-    await page.locator('summary').filter({ hasText: 'Diagnostics' }).click();
+  await openDiagnostics(page);
   await collection.uncheck();
   await page.reload();
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  if (!(await collection.isVisible()))
-    await page.locator('summary').filter({ hasText: 'Diagnostics' }).click();
+  await openDiagnostics(page);
   await expect(collection).not.toBeChecked();
 });
 
 test('local login, global room entry, watch, then explicit participation', async ({ page }) => {
   await login(page);
   const wire = await enterRoom(page, 1, 'Browser participation');
+  await page.keyboard.press('Tab');
+  await expect(page.locator('#join')).toBeFocused();
+  await expect(page.getByRole('link', { name: 'Credits (new tab)' })).toBeHidden();
+  const info = page.getByRole('button', { name: 'Info', exact: true });
+  await info.click();
   const creditsOpened = page.waitForEvent('popup');
   await page.getByRole('link', { name: 'Credits (new tab)' }).click();
   const credits = await creditsOpened;
   await expect(credits.getByRole('heading', { name: 'Credits', exact: true })).toBeVisible();
   await credits.close();
+  await info.click();
   await expect(page.locator('#online-menu')).toHaveAttribute('data-state', 'Spectating');
   await page.screenshot({ path: 'output/playwright/asset-match.png' });
   const fullscreen = page.locator('#fullscreen-toggle');
   await fullscreen.click();
-  await expect(fullscreen).toHaveText('Exit full screen · G');
+  await expect(fullscreen).toHaveText('Exit full screen G');
   await expect.poll(() => page.evaluate(() => !!document.fullscreenElement)).toBe(true);
   await fullscreen.click();
-  await expect(fullscreen).toHaveText('Full screen · G');
+  await expect(fullscreen).toHaveText('Full screen G');
   await expect.poll(() => page.evaluate(() => !!document.fullscreenElement)).toBe(false);
   await fullscreen.click();
   await expect(fullscreen).toHaveAttribute('aria-pressed', 'true');
@@ -573,28 +582,39 @@ test('local login, global room entry, watch, then explicit participation', async
   await page.keyboard.press('Escape');
   await expect(help).toBeHidden();
   await expect(page.locator('#controls-toggle')).toBeFocused();
-  await page.locator('#primary').click();
-  await page.getByRole('radio', { name: 'Shotgun', exact: true }).check();
+  const loadout = page.getByRole('button', { name: 'Loadout', exact: true });
+  const back = page.getByRole('button', { name: 'Back', exact: true });
+  await loadout.click();
+  await expect(page.getByRole('radio', { name: 'SMG', exact: true })).toBeFocused();
+  await expect(page.getByRole('group', { name: 'Primary' }).getByRole('radio')).toHaveCount(8);
+  await expect(page.getByRole('group', { name: 'Secondary' }).getByRole('radio')).toHaveCount(3);
+  await page.keyboard.press('ArrowRight');
+  await expect(page.getByRole('radio', { name: 'Shotgun', exact: true })).toBeChecked();
+  await expect(page.locator('.equipment-hint')).toContainText('Five pellets');
   await page.keyboard.press('g');
   await expect(fullscreen).toHaveAttribute('aria-pressed', 'false');
-  await page.getByRole('button', { name: 'Done', exact: true }).click();
-  await expect(page.locator('#primary')).toHaveAccessibleName('Primary: Shotgun');
-  await expect(page.locator('#primary')).toBeFocused();
-  await page.locator('#secondary').click();
-  await expect(page.getByRole('radio')).toHaveCount(3);
-  await expect(page.getByRole('radio', { name: 'Popup Knives', exact: true })).toBeVisible();
-  await expect(page.getByRole('radio', { name: 'Mini Bot', exact: true })).toBeVisible();
   await page.getByRole('radio', { name: 'Instant Shield', exact: true }).check();
-  await page.getByRole('button', { name: 'Done', exact: true }).click();
-  await expect(page.locator('#secondary')).toHaveAccessibleName('Secondary: Instant Shield');
-  for (const image of await page.locator('.loadout img').all()) {
+  await expect(page.locator('.spawn-summary')).toContainText('Shotgun / Instant Shield');
+  await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeInViewport();
+  await page.screenshot({ path: 'output/playwright/match-loadout.png' });
+  await back.click();
+  await expect(loadout).toBeFocused();
+  await expect(loadout).toHaveAccessibleDescription('Shotgun / Instant Shield');
+  for (const image of await loadout.locator('img').all()) {
     await expect.poll(() => image.evaluate((img) => img.naturalWidth)).toBeGreaterThan(0);
   }
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  const settings = page.getByRole('button', { name: 'Settings', exact: true });
+  await settings.click();
   await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeFocused();
   await expect(page.locator('.menu-footer')).toBeHidden();
-  await page.getByRole('button', { name: 'Back', exact: true }).click();
-  await expect(page.locator('#primary')).toBeFocused();
+  await page.getByRole('tab', { name: 'Audio' }).focus();
+  await page.keyboard.press('End');
+  await expect(page.getByRole('tab', { name: 'HUD' })).toBeFocused();
+  await expect(page.getByRole('slider', { name: 'Crosshair size' })).toBeVisible();
+  await expect(page.getByRole('slider', { name: 'Music volume' })).toBeHidden();
+  await page.screenshot({ path: 'output/playwright/match-hud.png' });
+  await back.click();
+  await expect(settings).toBeFocused();
   expect(wire.sent).not.toContain('join');
   await page.getByRole('button', { name: 'Spectate', exact: true }).click();
   await expect(page.locator('#match-clock')).toBeVisible();
@@ -661,11 +681,42 @@ test('local login, global room entry, watch, then explicit participation', async
   await expect(page.locator('#online-menu')).toBeHidden();
   await page.keyboard.press('m');
   await expect(page.locator('#online-menu')).toBeFocused();
-  await expect(page.locator('#primary')).toBeVisible();
-  await page.locator('#primary').click();
+  await page.keyboard.press('Tab');
+  await expect(page.locator('#resume')).toBeFocused();
+  await expect(loadout).toHaveAccessibleDescription('Next spawn · Shotgun / Instant Shield');
+  await expect(loadout.locator('img')).toHaveCount(0);
+  const menu = await page.locator('#online-menu').boundingBox();
+  expect(menu.x + menu.width).toBeLessThan(page.viewportSize().width / 2);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.mouse.move(900, 600);
+  await page.screenshot({ path: 'output/playwright/match-resume.png' });
+  await loadout.click();
   await expect(page.getByRole('radio', { name: 'Shotgun', exact: true })).toBeFocused();
+  const hint = page.locator('.equipment-hint');
+  await expect(hint).toContainText('Five pellets');
+  const bot = page.getByRole('radio', { name: 'Mini Bot' });
+  await expect(bot).toBeInViewport({ ratio: 1 });
+  await bot.hover();
+  await expect(hint).toContainText('stationary turret');
+  await expect(bot).not.toBeChecked();
+  await page.mouse.move(900, 600);
+  await expect(hint).toContainText('Five pellets');
+  await page.screenshot({ path: 'output/playwright/match-next-spawn.png' });
   await page.keyboard.press('m');
   await expect(page.locator('#online-menu')).toBeHidden();
+  await page.keyboard.press('h');
+  await help.getByRole('button', { name: 'Edit bindings' }).click();
+  await expect(page.getByRole('tab', { name: 'Controls' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await page.screenshot({ path: 'output/playwright/match-controls.png' });
+  const bind = page.getByRole('button', { name: 'Bind Move forward' });
+  await bind.click();
+  await page.keyboard.press('Escape');
+  await expect(bind).toHaveAttribute('aria-pressed', 'false');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('body')).toHaveClass(/playing/);
   // Clicking the arena closes it too, but a drag that starts inside the menu never does.
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
@@ -1291,9 +1342,8 @@ test('coverage audio decodes, follows live gameplay and releases loops on mute',
     };
   });
   await enterRoom(page, 0, 'Audio coverage');
-  await page.locator('#secondary').click();
+  await page.getByRole('button', { name: 'Loadout', exact: true }).click();
   await page.getByRole('radio', { name: 'Instant Shield', exact: true }).check();
-  await page.getByRole('button', { name: 'Done', exact: true }).click();
   const coverageFiles = [...new Set(Object.keys(AUDIO_SAMPLES).flatMap(sampleFiles))]
     .filter((file) => file.startsWith('coverage/'))
     .sort();

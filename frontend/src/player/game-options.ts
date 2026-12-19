@@ -24,6 +24,14 @@ export const defaultBindings: Bindings = {
   pickup: 'KeyF',
   scores: 'Tab',
 };
+export const settingsSections = {
+  audio: 'Audio',
+  controls: 'Controls',
+  graphics: 'Graphics',
+  hud: 'HUD',
+} as const;
+export type SettingsSection = keyof typeof settingsSections;
+
 export interface GameOptions {
   volume: number;
   musicVolume: number;

@@ -6,14 +6,19 @@ import {
   defaultOptions,
   validBinding,
 } from './game-options';
-import type { Action } from './game-options';
+import type { JSX } from 'solid-js';
+import type { Action, SettingsSection } from './game-options';
 import type { PlayerSettings } from './player-preferences';
 import './settings.css';
 
 export function SettingsPanel(props: {
   settings: PlayerSettings;
+  section?: SettingsSection;
+  diagnostics?: JSX.Element;
   change(patch: Partial<PlayerSettings>): void;
 }) {
+  // The portal shows all sections. During a match only the active tab is visible.
+  const hidden = (section: SettingsSection) => !!props.section && props.section !== section;
   let ignoreClick = false;
   const [fullscreen, setFullscreen] = createSignal(!!document.fullscreenElement);
   const [fullscreenError, setFullscreenError] = createSignal('');
@@ -53,7 +58,7 @@ export function SettingsPanel(props: {
   }
   return (
     <div class="game-settings">
-      <fieldset>
+      <fieldset hidden={hidden('audio')}>
         <legend>Audio</legend>
         <label>
           <span>Combat sounds</span>
@@ -110,11 +115,15 @@ export function SettingsPanel(props: {
           Reset audio
         </button>
       </fieldset>
-      <fieldset>
+      <fieldset hidden={hidden('controls')}>
         <legend>Controls</legend>
         <p class="muted">
-          Select an action, then press a key or mouse button. Esc cancels. Arrow keys also move. Esc
-          / M, H, G and L / F8 remain menu, help, full screen and diagnostics shortcuts.
+          Select a binding, then press a key or mouse button. Esc cancels.
+          <Show when={!props.section}>
+            {' '}
+            Arrow keys also move. Esc / M, H, G and L / F8 remain menu, help, full screen and
+            diagnostics shortcuts.
+          </Show>
         </p>
         <div class="binding-list">
           <For each={Object.keys(actionLabels) as Action[]}>
@@ -177,7 +186,7 @@ export function SettingsPanel(props: {
           Reset controls
         </button>
       </fieldset>
-      <fieldset>
+      <fieldset hidden={hidden('graphics')}>
         <legend>Graphics</legend>
         <Show when={document.fullscreenEnabled}>
           <button type="button" onClick={() => void toggleFullscreen()}>
@@ -224,7 +233,7 @@ export function SettingsPanel(props: {
           Reset graphics
         </button>
       </fieldset>
-      <fieldset>
+      <fieldset hidden={hidden('hud')}>
         <legend>Readability</legend>
         <label>
           <span>Crosshair size · {props.settings.crosshairSize}px</span>
@@ -277,10 +286,10 @@ export function SettingsPanel(props: {
             })
           }
         >
-          Reset readability
+          {props.section ? 'Reset HUD' : 'Reset readability'}
         </button>
       </fieldset>
-      <details>
+      <details hidden={hidden('graphics')}>
         <summary>Diagnostics</summary>
         <label>
           <span>Collect diagnostics</span>
@@ -290,9 +299,10 @@ export function SettingsPanel(props: {
             onChange={(e) => props.change({ collectDiagnostics: e.currentTarget.checked })}
           />
         </label>
-        <Show when={props.settings.collectDiagnostics}>
+        <Show when={!props.section && props.settings.collectDiagnostics}>
           <p class="muted">In a match, press L or F8 to export collected data.</p>
         </Show>
+        {props.diagnostics}
       </details>
     </div>
   );

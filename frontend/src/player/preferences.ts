@@ -7,7 +7,7 @@ import type { Catalog } from '../content/types';
 import { isPrimary, isSecondary } from '../core/equipment';
 import type { PlayerSettings } from './player-preferences';
 
-export const SAVED_STATUS_MS = 2500;
+const SAVED_STATUS_MS = 2500;
 
 interface PreferencesState {
   settings: PlayerSettings;
